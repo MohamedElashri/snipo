@@ -346,14 +346,6 @@ jobs:
           node scripts/release-manifest.mjs dist/release "$VERSION" "$COMMIT"
           (cd dist/release && sha256sum --check checksums.txt)
           sed -n "/^## \\[$VERSION\\]/,/^## \\[/p" docs/CHANGELOG.md | sed '$d' > release-notes.md
-          cat >> release-notes.md <<'NOTES'
-
-          Download server packages (including the web app), Snippy, the VS Code extension
-          (VSIX), and the browser extension (Chrome/Firefox ZIPs) below.
-          Store submissions start after this GitHub release. Chrome and Firefox updates
-          become available after store review.
-          Firefox ZIPs are for temporary loading or store submission, not signed installation.
-          NOTES
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           printf "\n**Server Docker images:** \`%s:%s\` and \`%s:%s-hardened\`.\n" "$IMAGE" "$VERSION" "$IMAGE" "$VERSION" >> release-notes.md
           if gh release view "v$VERSION" >/dev/null 2>&1; then
