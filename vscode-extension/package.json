@@ -234,7 +234,7 @@
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/sinon": "^22.0.0",
     "@types/vscode": "1.80.0",
     "@vscode/test-electron": "^3.0.0",
