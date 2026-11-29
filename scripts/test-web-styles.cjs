@@ -398,8 +398,10 @@ async function checkTemplateMobileLayout(browser, origin, password) {
         await expectStyle(select, 'backgroundColor', palettes[theme].surface, 'Focused component controls keep their surface color');
         await expectStyle(select, 'color', palettes[theme].text);
         const summary = modal.locator('summary');
-        await summary.focus();
-        await summary.press('Enter');
+        await modal.locator('textarea').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await summary.evaluate(el => el === document.activeElement), true);
+        await page.keyboard.press('Enter');
         assert.notEqual(await style(summary, 'outlineStyle'), 'none');
         assert.equal(await modal.locator('details').getAttribute('open'), '');
         const disabled = modal.locator('button:disabled').first();
