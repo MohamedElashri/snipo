@@ -1,7 +1,8 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const esbuild = require('esbuild');
-const output = path.resolve(__dirname, '../../internal/web/static/vendor/editors');
+const root = path.resolve(__dirname, '../..');
+const output = path.join(root, 'internal/web/static/vendor/editors');
 async function build() {
 fs.rmSync(output, { recursive: true, force: true });
 const result = await esbuild.build({
@@ -25,7 +26,7 @@ const result = await esbuild.build({
       });
     }
   }],
-  outdir: output, bundle: true, format: 'esm', splitting: true, minify: true,
+  absWorkingDir: root, outdir: output, bundle: true, format: 'esm', splitting: true, minify: true,
   metafile: true, target: 'es2022', loader: { '.ttf': 'file' }, assetNames: '[name]-[hash]',
   chunkNames: 'chunks/[name]-[hash]', legalComments: 'linked', logLevel: 'warning'
 });
@@ -33,7 +34,7 @@ const result = await esbuild.build({
 // Ship the full license text of every package included in these bundles.
 const packages = new Set();
 for (const input of Object.keys(result.metafile.inputs)) {
-  let directory = path.dirname(path.resolve(input));
+  let directory = path.dirname(path.resolve(root, input));
   while (directory.includes('node_modules')) {
     if (fs.existsSync(path.join(directory, 'package.json'))) { packages.add(directory); break; }
     directory = path.dirname(directory);
