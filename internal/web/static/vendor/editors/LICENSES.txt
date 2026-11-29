@@ -310,7 +310,7 @@ THE SOFTWARE.
 
 ---
 
-@codemirror/search 6.7.2
+@codemirror/search 6.7.3
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
