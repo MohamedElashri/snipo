@@ -45,7 +45,8 @@ test('Chrome uploads the release ZIP before submitting it for review', async t =
       return Response.json({ uploadState: 'SUCCEEDED' });
     }
     assert.ok(url.endsWith(':publish'));
-    assert.deepEqual(JSON.parse(options.body), { publishType: 'DEFAULT_PUBLISH' });
+    assert.equal(options.method, 'POST');
+    assert.equal(options.body, undefined);
     return Response.json({ state: 'PENDING_REVIEW' });
   });
   assert.equal(await publishChrome(version, packagePath), 'Submitted for review');
