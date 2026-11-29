@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.7] - 2026-11-29
+
+### Added
+
+- **Reusable templates:** Create private snippets, Markdown notes, and multi-file drafts from templates. Fill in typed fields, apply presets, and review the generated files before saving.
+- **Web app:** Manage templates in a dedicated library. Start from built-in examples or existing snippets, import and export definitions, and browse or restore revisions. Use favorites, archive, and Trash to organize the library.
+- **Browser extension:** Use templates in the interactive save dialog in Chrome and Firefox. Templates can prefill fields from a selection, page title, or source URL, and you can edit generated files before saving.
+- **VS Code and Snippy:** Use templates from the Command Palette or press `t` in Snippy. Preview, insert, or open generated files in VS Code, navigate and copy files in Snippy, and save the rendered draft from either client.
+- **API and backups:** Add authenticated template management and rendering endpoints. Preserve template definitions, presets, revision history, folder defaults, and the origin of generated snippets in backups. Restoring a pre-template backup reconnects existing folder defaults by path.
+
+### Fixed
+
+- **S3 backups:** Delete backups from Settings and through the documented API path, including keys with nested paths.
+- **Web assets:** Generate identical bundled editor files when installing workspace dependencies and when rebuilding from the repository root.
+- **Live tests:** Check the current health endpoint and exercise snippet creation and retrieval. Drive sidebar resizing and settings focus with browser interactions that work in Chromium and Firefox.
+
+### Security
+
+- **Server:** Keep untrusted note tag values out of warning logs when a tag update fails.
+
+### Changed
+
+- **Dependencies:** Update Monaco to 0.58.0, Marked to 18.3.0, and CodeMirror view, search, and commands to 6.44.0, 6.7.3, and 6.11.2. Refresh the AWS SDK used by S3 backups, the Go 1.27.4 Docker build images and hardened runtime, VS Code's Node.js type declarations, and the CodeQL action.
+- **Release automation:** Publish the VSIX to Visual Studio Marketplace through GitHub OIDC, submit the Chrome ZIP, and submit the Firefox ZIP with its corresponding review source. Add tests for the publishing scripts.
+- **Documentation and interface text:** Document template workflows, the API, and browser capture data handling. Simplify wording and punctuation in the documentation and interface.
+
+[All changes since 2.2.6](https://github.com/MohamedElashri/snipo/compare/v2.2.6...v2.2.7)
+
 ## [2.2.6] - 2026-11-28
 
 ### Fixed
