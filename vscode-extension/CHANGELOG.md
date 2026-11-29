@@ -2,6 +2,12 @@
 
 Changes below apply to Snipo's VS Code extension.
 
+## [2.2.7] - 2026-11-29
+
+- Run **Snipo: Use Template** to pick a reusable template, fill in its fields, and preview the generated files.
+- Open generated files in untitled editors, insert a file into the active editor, or save the whole draft to Snipo.
+- Update the Node.js development type declarations and publish the VSIX through Marketplace Trusted Publishing.
+
 ## [2.2.6] - 2026-11-28
 
 - Create Markdown or plain-text notes from the Notes view or Command Palette.
