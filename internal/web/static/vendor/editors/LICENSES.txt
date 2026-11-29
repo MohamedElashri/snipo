@@ -24,7 +24,7 @@ THE SOFTWARE.
 
 ---
 
-@codemirror/commands 6.11.1
+@codemirror/commands 6.11.2
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
