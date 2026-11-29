@@ -414,7 +414,7 @@ THE SOFTWARE.
 
 ---
 
-@codemirror/view 6.43.15
+@codemirror/view 6.44.0
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
