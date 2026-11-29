@@ -160,6 +160,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				paramName := seg[1 : len(seg)-1]
 				params[paramName] = reqSegs[i]
 			} else if seg == "*" {
+				params["*"] = strings.Join(reqSegs[i:], "/")
 				break
 			} else if seg != reqSegs[i] {
 				match = false

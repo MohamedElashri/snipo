@@ -237,7 +237,7 @@ func (h *BackupHandler) S3Restore(w http.ResponseWriter, r *http.Request) {
 	OK(w, r, result)
 }
 
-// S3Delete handles DELETE /api/v1/backup/s3/{key}
+// S3Delete accepts the backup key in the query or trailing path.
 func (h *BackupHandler) S3Delete(w http.ResponseWriter, r *http.Request) {
 	if h.s3SyncSvc == nil {
 		Error(w, r, http.StatusServiceUnavailable, "S3_NOT_CONFIGURED", "S3 storage is not configured")
@@ -245,6 +245,9 @@ func (h *BackupHandler) S3Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := utils.URLParam(r, "*")
+	if key == "" {
+		key = r.URL.Query().Get("key")
+	}
 	if key == "" || key[0] == '/' {
 		Error(w, r, http.StatusBadRequest, "MISSING_KEY", "Backup key is required")
 		return
