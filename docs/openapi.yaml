@@ -4787,7 +4787,9 @@ paths:
     delete:
       tags: [Backup]
       summary: Delete S3 backup
-      description: Delete a backup from S3 storage
+      description: |
+        Delete a backup from S3 storage. The same operation also accepts a URL-encoded
+        key in the query parameter at `DELETE /api/v1/backup/s3/delete?key=...`.
       operationId: s3Delete
       security:
         - sessionCookie: []

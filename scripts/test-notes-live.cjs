@@ -284,7 +284,8 @@ const cases = [
       assert.equal(await divider.getAttribute('aria-valuemax'), '412');
       await drag(200, 412);
       assert.equal(await page.evaluate(() => localStorage.getItem('sidebarWidth')), '450');
-      await drag(-600, 180);
+      // Stay inside the viewport so Firefox delivers the pointerup event.
+      await drag(-350, 180);
       await library.waitFor();
       await divider.press('ArrowRight');
       await checkSidebarWidth(196);
