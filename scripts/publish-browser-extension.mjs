@@ -79,9 +79,7 @@ export async function publishChrome(version, packagePath) {
   if (state !== 'SUCCEEDED') throw new Error(`Chrome upload status: ${state || 'unknown'}.`);
 
   const submission = await requireJSON(await storeRequest(`${chromeAPI}${resource}:publish`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ publishType: 'DEFAULT_PUBLISH' }),
+    method: 'POST', headers,
   }), 'Chrome submission');
   switch (submission.state) {
     case 'PENDING_REVIEW': return 'Submitted for review';
