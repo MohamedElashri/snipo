@@ -2,6 +2,10 @@
 
 Changes below apply to Snipo's VS Code extension.
 
+## [2.2.8] - Unreleased
+
+- Update extension build, test, and packaging dependencies.
+
 ## [2.2.7] - 2026-11-29
 
 - Run **Snipo: Use Template** to pick a reusable template, fill in its fields, and preview the generated files.

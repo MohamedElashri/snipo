@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.8] - Unreleased
+
+### Changed
+
+- Refresh Go, web, and extension dependencies, including the AWS SDK, SQLite, Charmbracelet libraries, Alpine, CodeMirror, and Marked.
+- Update the Node.js runtime and GitHub Actions and tools used to test, scan, and package releases.
+
+### Security
+
+- Update affected transitive npm dependencies to resolve the release audit findings.
+
+[All changes since 2.2.7](https://github.com/MohamedElashri/snipo/compare/v2.2.7...v2.2.8)
+
 ## [2.2.7] - 2026-11-29
 
 ### Added
