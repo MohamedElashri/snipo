@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - Update affected transitive npm dependencies to resolve the release audit findings.
+- Apply current Alpine security updates when building the standard Docker image.
 
 [All changes since 2.2.7](https://github.com/MohamedElashri/snipo/compare/v2.2.7...v2.2.8)
 
