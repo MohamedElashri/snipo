@@ -2,7 +2,7 @@
   "name": "snipo",
   "displayName": "Snipo",
   "description": "Snipo snippets manager for VS Code",
-  "version": "2.2.7",
+  "version": "2.2.8",
   "publisher": "muhammadelashri",
   "icon": "resources/icon.png",
   "repository": {
@@ -239,9 +239,9 @@
     "@types/vscode": "1.80.0",
     "@vscode/test-electron": "^3.0.0",
     "esbuild": "^0.28.2",
-    "glob": "^14.0.6",
+    "glob": "^15.0.0",
     "mocha": "^12.0.3",
-    "nock": "^15.0.6",
+    "nock": "^15.0.7",
     "sinon": "^22.0.0",
     "typescript": "^7.0.2"
   },

@@ -42,9 +42,10 @@ RUN file /snipo && ls -lh /snipo
 # ============================================================================
 FROM alpine:3.24
 
-# Install ca-certificates and timezone data
-# Create non-root user (UID 1000)
-RUN apk add --no-cache ca-certificates tzdata \
+# Apply Alpine updates available since the base image was built.
+# Install ca-certificates and timezone data and create the non-root user.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 1000 snipo \
     && mkdir -p /data /tmp \
     && chown -R snipo:snipo /data /tmp

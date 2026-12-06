@@ -154,7 +154,7 @@ THE SOFTWARE.
 
 ---
 
-@codemirror/lang-markdown 6.5.2
+@codemirror/lang-markdown 6.5.3
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -414,7 +414,7 @@ THE SOFTWARE.
 
 ---
 
-@codemirror/view 6.44.0
+@codemirror/view 6.44.2
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -440,7 +440,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/common 1.5.6
+@lezer/common 1.5.7
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -544,7 +544,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/javascript 1.5.6
+@lezer/javascript 1.5.7
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -595,7 +595,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/lr 1.4.12
+@lezer/lr 1.4.13
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -621,7 +621,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/markdown 1.8.1
+@lezer/markdown 1.8.3
 MIT License
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -673,7 +673,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/python 1.1.19
+@lezer/python 1.1.21
 MIT License
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
