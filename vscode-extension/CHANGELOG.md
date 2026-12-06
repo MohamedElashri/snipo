@@ -2,7 +2,7 @@
 
 Changes below apply to Snipo's VS Code extension.
 
-## [2.2.8] - Unreleased
+## [2.2.8] - 2026-12-06
 
 - Update extension build, test, and packaging dependencies.
 
