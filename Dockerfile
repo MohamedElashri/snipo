@@ -40,7 +40,7 @@ RUN file /snipo && ls -lh /snipo
 # ============================================================================
 # Final stage - minimal runtime image
 # ============================================================================
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Apply Alpine updates available since the base image was built.
 # Install ca-certificates and timezone data and create the non-root user.
