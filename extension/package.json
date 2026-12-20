@@ -16,7 +16,7 @@
     "esbuild": "^0.28.2"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "playwright": "^1.65.2"
   }
 }
