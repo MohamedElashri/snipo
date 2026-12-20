@@ -30,7 +30,7 @@
     "alpinejs": "^3.17.6",
     "esbuild": "0.28.2",
     "htmx.org": "^2.0.8",
-    "marked": "^18.4.0",
+    "marked": "^18.4.2",
     "monaco-editor": "0.58.0",
     "prismjs": "^1.30.0"
   }
