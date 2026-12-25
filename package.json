@@ -13,7 +13,7 @@
   ],
   "devDependencies": {
     "@vscode/vsce": "4.1.1",
-    "addons-linter": "10.17.0"
+    "addons-linter": "10.18.0"
   },
   "overrides": {
     "@azure/msal-node": "7.2.4",
