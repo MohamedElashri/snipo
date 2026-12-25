@@ -3,7 +3,7 @@
 # ============================================================================
 # Build stage
 # ============================================================================
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25 AS builder
 
 # Build arguments for target platform (automatically set by Docker Buildx)
 ARG TARGETOS
