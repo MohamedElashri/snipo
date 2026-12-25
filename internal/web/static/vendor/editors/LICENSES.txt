@@ -518,7 +518,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/html 1.3.13
+@lezer/html 1.3.14
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -544,7 +544,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/javascript 1.5.7
+@lezer/javascript 1.5.8
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -595,7 +595,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/lr 1.4.13
+@lezer/lr 1.4.14
 MIT License
 
 Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -673,7 +673,7 @@ THE SOFTWARE.
 
 ---
 
-@lezer/python 1.1.21
+@lezer/python 1.1.22
 MIT License
 
 Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin> and others

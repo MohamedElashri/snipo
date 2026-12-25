@@ -47,7 +47,7 @@ jobs:
         run: go test -v -race -coverprofile=coverage.out ./...
 
       - name: Upload coverage
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           files: coverage.out
           fail_ci_if_error: false
@@ -68,7 +68,10 @@ jobs:
           cache: true
 
       - name: Run golangci-lint
-        run: go run github.com/golangci/golangci-lint/cmd/golangci-lint@latest run --timeout=5m
+        uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16.0
+          args: --timeout=5m
 
   govulncheck:
     name: Vulnerability Check

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Refresh the AWS SDK, Go module dependencies, and the Alpine base image.
+- Update CodeMirror and Marked and rebuild their bundled web assets.
+- Update Node.js, TypeScript, Playwright, and the tools used to test and package the extensions.
+
 ### Security
 
 - **Server and Snippy:** Build with Go 1.26.12 to pick up HTTP and multipart parsing fixes.

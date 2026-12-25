@@ -16,16 +16,16 @@
     "addons-linter": "10.18.0"
   },
   "overrides": {
-    "@azure/msal-node": "7.2.4",
+    "@azure/msal-node": "7.2.5",
     "monaco-editor": {
-      "dompurify": "3.5.1"
+      "dompurify": "3.5.2"
     },
     "@vscode/vsce": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.23"
     },
     "mocha": {
       "glob": "15.0.12",
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.23"
     },
     "cheerio": {
       "domutils": "4.1.2",
