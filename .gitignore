@@ -37,3 +37,5 @@ cmd/server/server
 # Go workspace (local development only)
 go.work
 go.work.sum
+
+/build-meson/
