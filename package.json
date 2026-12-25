@@ -24,7 +24,7 @@
       "minimatch": "11.0.10"
     },
     "mocha": {
-      "glob": "15.0.0",
+      "glob": "15.0.12",
       "minimatch": "11.0.10"
     },
     "cheerio": {
