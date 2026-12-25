@@ -236,7 +236,7 @@
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.12",
     "@types/sinon": "^22.0.0",
-    "@types/vscode": "1.80.0",
+    "@types/vscode": "1.150.0",
     "@vscode/test-electron": "^4.0.0",
     "esbuild": "^0.28.2",
     "glob": "^15.0.12",
