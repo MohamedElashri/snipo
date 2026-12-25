@@ -26,6 +26,11 @@
     "mocha": {
       "glob": "15.0.0",
       "minimatch": "11.0.10"
-    }
+    },
+    "cheerio": {
+      "domutils": "4.1.2",
+      "cheerio-select": "git+https://github.com/cheeriojs/cheerio-select.git#1e639953bb5c909173f3ddf22210a0a18e782361"
+    },
+    "parse5": "8.1.1"
   }
 }
