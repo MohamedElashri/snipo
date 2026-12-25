@@ -37,8 +37,10 @@ jobs:
           go vet ./...
       - uses: golang/govulncheck-action@v1.1.0
         with:
+          repo-checkout: false
           go-version-input: ''
           go-version-file: ${{ matrix.module }}/go.mod
+          cache: false
           work-dir: ${{ matrix.module }}
           go-package: ./...
       - uses: golangci/golangci-lint-action@v9.3.0
