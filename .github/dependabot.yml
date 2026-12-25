@@ -27,6 +27,14 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    groups:
+      playwright:
+        patterns:
+          - "playwright"
+          - "@playwright/test"
+    ignore:
+      # Match the extension's minimum supported VS Code version.
+      - dependency-name: "@types/vscode"
 
   # Docker
   - package-ecosystem: "docker"

@@ -243,7 +243,7 @@
     "mocha": "^12.0.3",
     "nock": "^15.0.7",
     "sinon": "^22.0.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "dependencies": {
     "@snipo/api-client": "^1.0.0"
