@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.9] - 2026-12-25
 
 ### Changed
 
@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Server and Snippy:** Build with Go 1.26.12 to pick up HTTP and multipart parsing fixes.
 - **Release checks:** Update the Firefox linter's HTML parsing and selector dependencies to address npm audit findings.
+
+[All changes since 2.2.8](https://github.com/MohamedElashri/snipo/compare/v2.2.8...v2.2.9)
 
 ## [2.2.8] - 2026-12-06
 
