@@ -206,6 +206,10 @@ func (h *BackupHandler) S3Restore(w http.ResponseWriter, r *http.Request) {
 		Error(w, r, http.StatusBadRequest, "MISSING_KEY", "Backup key is required")
 		return
 	}
+	if err := services.ValidateS3BackupKey(req.Key); err != nil {
+		Error(w, r, http.StatusBadRequest, "INVALID_KEY", "Backup key must be under backups/")
+		return
+	}
 
 	opts := models.ImportOptions{
 		Strategy: req.Strategy,
@@ -218,6 +222,10 @@ func (h *BackupHandler) S3Restore(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.s3SyncSvc.RestoreFromS3(r.Context(), req.Key, opts)
 	if err != nil {
+		if errors.Is(err, services.ErrInvalidBackupKey) {
+			Error(w, r, http.StatusBadRequest, "INVALID_KEY", "Backup key must be under backups/")
+			return
+		}
 		if errors.Is(err, services.ErrBackupTooLarge) {
 			Error(w, r, http.StatusRequestEntityTooLarge, "BACKUP_TOO_LARGE", err.Error())
 			return
@@ -248,12 +256,20 @@ func (h *BackupHandler) S3Delete(w http.ResponseWriter, r *http.Request) {
 	if key == "" {
 		key = r.URL.Query().Get("key")
 	}
-	if key == "" || key[0] == '/' {
+	if key == "" {
 		Error(w, r, http.StatusBadRequest, "MISSING_KEY", "Backup key is required")
+		return
+	}
+	if err := services.ValidateS3BackupKey(key); err != nil {
+		Error(w, r, http.StatusBadRequest, "INVALID_KEY", "Backup key must be under backups/")
 		return
 	}
 
 	if err := h.s3SyncSvc.DeleteBackup(r.Context(), key); err != nil {
+		if errors.Is(err, services.ErrInvalidBackupKey) {
+			Error(w, r, http.StatusBadRequest, "INVALID_KEY", "Backup key must be under backups/")
+			return
+		}
 		Error(w, r, http.StatusInternalServerError, "DELETE_FAILED", err.Error())
 		return
 	}

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fail startup with an explicit error when auto-generated `.session_secret` or
   `.encryption_salt` files cannot be created or written, instead of silently
   rotating keys on every restart.
+- Reject S3 backup restore and delete keys that escape the `backups/` prefix.
 
 ### Security
 
