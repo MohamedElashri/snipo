@@ -1,9 +1,12 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -76,6 +79,50 @@ func TestGetRequestID(t *testing.T) {
 	requestID = GetRequestID(emptyCtx)
 	if requestID != "" {
 		t.Errorf("expected empty string, got '%s'", requestID)
+	}
+}
+
+func TestLogger(t *testing.T) {
+	tests := []struct {
+		name     string
+		level    slog.Level
+		status   int
+		loggedAt string
+	}{
+		{name: "success", status: http.StatusOK},
+		{name: "redirect", status: http.StatusSeeOther},
+		{name: "client error", status: http.StatusNotFound},
+		{name: "server error", status: http.StatusInternalServerError, loggedAt: "ERROR"},
+		{name: "debug success", level: slog.LevelDebug, status: http.StatusOK, loggedAt: "DEBUG"},
+		{name: "debug client error", level: slog.LevelDebug, status: http.StatusNotFound, loggedAt: "DEBUG"},
+		{name: "debug server error", level: slog.LevelDebug, status: http.StatusServiceUnavailable, loggedAt: "ERROR"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: tt.level}))
+			handler := RequestID(Logger(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tt.status)
+			})))
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			req.Header.Set("X-Request-ID", "test-request")
+			resp := httptest.NewRecorder()
+			handler.ServeHTTP(resp, req)
+			if resp.Code != tt.status {
+				t.Errorf("response status = %d, want %d", resp.Code, tt.status)
+			}
+			if tt.loggedAt == "" {
+				if logs.Len() != 0 {
+					t.Errorf("expected no request log, got %q", logs.String())
+				}
+				return
+			}
+			for _, field := range []string{"level=" + tt.loggedAt, "msg=request", "request_id=test-request", "method=GET", "status=" + strconv.Itoa(tt.status), "duration="} {
+				if !strings.Contains(logs.String(), field) {
+					t.Errorf("expected field %q in %q", field, logs.String())
+				}
+			}
+		})
 	}
 }
 
@@ -188,6 +235,27 @@ func TestResponseWriter(t *testing.T) {
 	if wrapped.statusCode != http.StatusCreated {
 		t.Errorf("expected final status 201, got %d", wrapped.statusCode)
 	}
+}
+
+func TestResponseWriterPreservesFirstFinalStatus(t *testing.T) {
+	t.Run("explicit", func(t *testing.T) {
+		w := &responseWriter{ResponseWriter: httptest.NewRecorder(), statusCode: http.StatusOK}
+		w.WriteHeader(http.StatusCreated)
+		w.WriteHeader(http.StatusInternalServerError)
+		if w.statusCode != http.StatusCreated {
+			t.Errorf("recorded status = %d, want 201", w.statusCode)
+		}
+	})
+	t.Run("implicit", func(t *testing.T) {
+		w := &responseWriter{ResponseWriter: httptest.NewRecorder(), statusCode: http.StatusOK}
+		if _, err := w.Write([]byte("ok")); err != nil {
+			t.Fatal(err)
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		if w.statusCode != http.StatusOK {
+			t.Errorf("recorded status = %d, want 200", w.statusCode)
+		}
+	})
 }
 
 func TestGetClientIP(t *testing.T) {
