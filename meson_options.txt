@@ -1,0 +1,1 @@
+option('race', type: 'boolean', value: false, description: 'Use the race detector for server tests')

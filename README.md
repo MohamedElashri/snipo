@@ -56,6 +56,23 @@ Snipo will now be running on `http://localhost:8080`.
 
 > **Important**: Before exposing Snipo to the internet, please read the [Deployment Guide](docs/deployment.md) for production recommendations!
 
+## Build from source
+
+Install Meson 1.3+, Ninja, and the Go version in `go.mod`.
+
+```sh
+meson setup build-meson
+meson compile -C build-meson
+meson test -C build-meson --print-errorlogs
+```
+
+The server is `build-meson/snipo`. Build the terminal client separately with
+`meson compile -C build-meson snippy`. Use `-Dbuildtype=debug` to keep Go debug
+symbols or `-Drace=true` to enable the server race tests. For browser and VS Code
+extensions, install Node.js and run the `setup-extensions` target first, then
+`browser-extensions` or `vscode-extension`. The extension targets use the
+existing npm and packaging scripts.
+
 ## The Snipo Ecosystem
 
 Snipo extends far beyond a web interface. Check out the dedicated clients:
