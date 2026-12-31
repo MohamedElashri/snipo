@@ -62,9 +62,10 @@ also served at `/api/v1/openapi.json`.
 ## Backups
 
 Settings can export JSON or ZIP and import using `replace`, `merge`, or `skip`.
-Supplying a backup password produces an AES-256-GCM encrypted `.enc` file.
-Restoration requires the password and the same `SNIPO_ENCRYPTION_SALT` used for
-export; see [Data and backups](../SECURITY.md#data-and-backups).
+Supplying a backup password produces an AES-256-GCM encrypted `.enc` file
+with a random per-backup salt. Legacy encrypted exports also require the same
+`SNIPO_ENCRYPTION_SALT` used for export; see
+[Data and backups](../SECURITY.md#data-and-backups).
 
 S3-compatible storage can upload, list, restore, and delete backups when its
 environment variables are configured. See the [deployment guide](deployment.md#s3-backups).

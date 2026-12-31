@@ -722,14 +722,26 @@ func getExtension(lang string) string {
 	return "txt"
 }
 
-// deriveKey derives a 32-byte key from password using PBKDF2
+const (
+	backupEncMagicV2      = "SNIPOENC2"
+	backupEncSaltLen      = 32
+	backupEncIterationsV2 = 600000
+	backupEncIterationsV1 = 100000
+)
+
+// deriveKey derives a legacy 32-byte key from password using the configured salt.
 func (b *BackupService) deriveKey(password string) []byte {
-	return pbkdf2.Key([]byte(password), []byte(b.encryptionSalt), 100000, 32, sha256.New)
+	return pbkdf2.Key([]byte(password), []byte(b.encryptionSalt), backupEncIterationsV1, 32, sha256.New)
 }
 
-// encrypt encrypts data using AES-256-GCM
+// encrypt encrypts data using AES-256-GCM with a versioned header and per-backup random salt.
 func (b *BackupService) encrypt(data []byte, password string) ([]byte, error) {
-	key := b.deriveKey(password)
+	salt := make([]byte, backupEncSaltLen)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+
+	key := pbkdf2.Key([]byte(password), salt, backupEncIterationsV2, 32, sha256.New)
 
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -746,16 +758,34 @@ func (b *BackupService) encrypt(data []byte, password string) ([]byte, error) {
 		return nil, err
 	}
 
-	return gcm.Seal(nonce, nonce, data, nil), nil
+	header := make([]byte, 0, len(backupEncMagicV2)+backupEncSaltLen)
+	header = append(header, backupEncMagicV2...)
+	header = append(header, salt...)
+
+	out := make([]byte, 0, len(header)+len(nonce)+len(data)+gcm.Overhead())
+	out = append(out, header...)
+	out = append(out, nonce...)
+	return gcm.Seal(out, nonce, data, header), nil
 }
 
-// decrypt decrypts data using AES-256-GCM
+// decrypt decrypts v2 (per-backup salt) and legacy v1 (configured salt) AES-256-GCM backups.
 func (b *BackupService) decrypt(data []byte, password string) ([]byte, error) {
-	return decryptWithKey(data, b.deriveKey(password))
+	if bytes.HasPrefix(data, []byte(backupEncMagicV2)) {
+		headerLen := len(backupEncMagicV2) + backupEncSaltLen
+		if len(data) < headerLen {
+			return nil, errors.New("ciphertext too short")
+		}
+		header := data[:headerLen]
+		salt := data[len(backupEncMagicV2):headerLen]
+		payload := data[headerLen:]
+		key := pbkdf2.Key([]byte(password), salt, backupEncIterationsV2, 32, sha256.New)
+		return decryptWithKey(payload, key, header)
+	}
+	return decryptWithKey(data, b.deriveKey(password), nil)
 }
 
-// decryptWithKey performs the actual AES-256-GCM decryption with a given key
-func decryptWithKey(data []byte, key []byte) ([]byte, error) {
+// decryptWithKey performs the actual AES-256-GCM decryption with a given key and optional AAD.
+func decryptWithKey(data []byte, key []byte, aad []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -772,7 +802,7 @@ func decryptWithKey(data []byte, key []byte) ([]byte, error) {
 	}
 
 	nonce, ciphertext := data[:nonceSize], data[nonceSize:]
-	return gcm.Open(nil, nonce, ciphertext, nil)
+	return gcm.Open(nil, nonce, ciphertext, aad)
 }
 
 // Unused but kept for reference
