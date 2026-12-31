@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Chrome and Firefox:** Enforce HTTP/HTTPS scheme and no-embedded-credentials validation for all browsers in `verifyConnection`, and warn before saving non-loopback `http://` server URLs.
 - **Public snippets:** Reject expired and archived snippets on public snippet
   and public file endpoints.
+- **Backups and validation:** Reject path traversal segments in snippet and
+  template filenames and sanitize ZIP export entry names.
 
 ## [2.2.10] - 2026-12-31
 

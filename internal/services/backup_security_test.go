@@ -349,3 +349,53 @@ func TestBackupRestorePreservesNestedFoldersAndExpiration(t *testing.T) {
 		}
 	}
 }
+
+func TestZipExportSanitizesPathTraversalFilenames(t *testing.T) {
+	svc := &BackupService{}
+	data := models.BackupData{
+		Version: BackupVersion,
+		Snippets: []models.Snippet{
+			{
+				ID:       "id-1",
+				Title:    "../../outside",
+				Language: "plaintext",
+				Files: []models.SnippetFile{
+					{Filename: "../../etc/evil.txt", Content: "x"},
+					{Filename: "..", Content: "y"},
+				},
+			},
+		},
+	}
+	raw, err := svc.createZipBackup(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		if strings.Contains(f.Name, "..") || strings.Contains(f.Name, "\\") || strings.HasPrefix(f.Name, "/") {
+			t.Fatalf("unsafe ZIP entry name: %q", f.Name)
+		}
+	}
+}
+
+func TestValidateRejectsTraversalFilenames(t *testing.T) {
+	svc, _ := backupFixture(t)
+	bad := []string{"../evil.txt", "sub/file.txt", `sub\file.txt`, "..", "."}
+	for _, name := range bad {
+		content, err := json.Marshal(models.BackupData{
+			Version: BackupVersion,
+			Snippets: []models.Snippet{
+				{Title: "S", Language: "plaintext", Files: []models.SnippetFile{{Filename: name, Content: "x"}}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Import(context.Background(), content, models.ImportOptions{Strategy: "replace"}); err == nil {
+			t.Fatalf("expected filename %q to be rejected on replacement import", name)
+		}
+	}
+}
