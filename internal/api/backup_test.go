@@ -60,6 +60,10 @@ func TestS3DeleteRoutesPreserveObjectKey(t *testing.T) {
 		{"query", route + "?key=" + url.QueryEscape(key), http.StatusOK},
 		{"path", route + "/backups/nested/" + url.PathEscape("backup +.zip.enc"), http.StatusOK},
 		{"missing", route, http.StatusBadRequest},
+		{"traversal_query", route + "?key=" + url.QueryEscape("backups/../secret.json"), http.StatusBadRequest},
+		{"outside_prefix_query", route + "?key=" + url.QueryEscape("other/secret.json"), http.StatusBadRequest},
+		{"backslash_query", route + "?key=" + url.QueryEscape(`backups\secret.json`), http.StatusBadRequest},
+		{"leading_slash_query", route + "?key=" + url.QueryEscape("/backups/secret.json"), http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodDelete, tc.target, nil)
