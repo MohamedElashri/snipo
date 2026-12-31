@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rotating keys on every restart.
 - Reject S3 backup restore and delete keys that escape the `backups/` prefix.
 - Enforce progressive login delays and `429 Retry-After` responses when verifying the master password for API token creation/deletion and toggling `disable_login`.
+- Escape `Content-Disposition` filenames on public snippet file downloads and avoid reflecting raw URL parameters for legacy single-file snippets.
 
 ### Security
 
