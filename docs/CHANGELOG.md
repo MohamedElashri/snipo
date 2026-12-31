@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **VS Code:** Choose a file by name when inserting from the sidebar tree or
   updating a saved multi-file snippet.
 
+### Fixed
+
+- **Backups:** Require confirmation for replacement restores, preserve the
+  current library if replacement fails, and show counts and partial errors for
+  local and S3 restores.
+- **VS Code and Snippy:** Review concurrent note edits while keeping the draft
+  and newer sharing settings for the next save.
+
 ## [2.2.10] - 2026-12-31
 
 ### Changed

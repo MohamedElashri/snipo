@@ -2,8 +2,8 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import * as sinon from 'sinon';
 import { useTemplate } from '../templates';
-import { searchAndInsertSnippet, insertSnippetFromTree, saveSelectedSnippet, updateSnippet, openInSnipo, openInVSCode, newNote, previewOpenNote, saveOpenNote } from '../commands';
-import { api, PickerSnippet, Snippet } from '../api';
+import { searchAndInsertSnippet, insertSnippetFromTree, saveSelectedSnippet, updateSnippet, openInSnipo, openInVSCode, newNote, previewOpenNote, saveOpenNote, forgetNoteDocument } from '../commands';
+import { api, NoteConflictError, PickerSnippet, Snippet } from '../api';
 import { SnipoCodeLensProvider } from '../providers';
 
 suite('Commands Test Suite', () => {
@@ -443,6 +443,86 @@ suite('Commands Test Suite', () => {
             folder_id: 12, tags: ['ops']
         });
     });
+
+    test('reviewing repeated note conflicts keeps the draft and saves only on the next explicit command', async () => {
+        const note: Snippet = {
+            id: 'conflict', kind: 'note', revision: 1, title: 'Runbook', description: '',
+            content: '# Old note', language: 'markdown', is_favorite: false, is_public: true,
+        };
+        const firstRevision: Snippet = {
+            ...note, revision: 2, content: 'Changed upstream', language: 'plaintext', is_public: false,
+            folders: [{ id: 8, name: 'New folder' }], tags: [{ id: 4, name: 'ops', color: '' }],
+        };
+        const nextRevision = { ...firstRevision, revision: 3, is_archived: true, expires_at: '2030-01-01T00:00:00Z' };
+        const draft = { uri: vscode.Uri.parse('untitled:Conflict'), getText: () => 'Local draft', languageId: 'markdown' };
+        const remote = { uri: vscode.Uri.parse('untitled:LatestNote') };
+        const get = sinon.stub(api, 'getSnippet');
+        get.onFirstCall().resolves(note);
+        get.onSecondCall().resolves(firstRevision);
+        get.onThirdCall().resolves(nextRevision);
+        const update = sinon.stub(api, 'updateSnippet');
+        update.onFirstCall().rejects(new NoteConflictError());
+        update.onSecondCall().rejects(new NoteConflictError());
+        update.onThirdCall().resolves({ ...nextRevision, revision: 4 });
+        const open = sinon.stub(vscode.workspace, 'openTextDocument').resolves(remote as vscode.TextDocument);
+        open.onFirstCall().resolves(draft as vscode.TextDocument);
+        sinon.stub(vscode.window, 'showTextDocument').resolves({} as vscode.TextEditor);
+        sinon.stub(vscode.window, 'activeTextEditor').get(() => ({ document: draft }));
+        const diff = sinon.stub(vscode.commands, 'executeCommand').resolves();
+        const warn = sinon.stub(vscode.window, 'showWarningMessage');
+        warn.callsFake(async (_message, action) => action as any);
+        sinon.stub(vscode.window, 'showInformationMessage').resolves();
+        sinon.stub(vscode.languages, 'setTextDocumentLanguage').callsFake(async (document, language) => {
+            forgetNoteDocument(document);
+            draft.languageId = language;
+            return draft as vscode.TextDocument;
+        });
+
+        await openInVSCode(note);
+        await saveOpenNote();
+        assert.strictEqual(update.callCount, 1);
+        assert.ok(get.secondCall.calledWithExactly(note.id, { offlineFallback: false }));
+        assert.deepStrictEqual(open.secondCall.args[0], { content: firstRevision.content, language: firstRevision.language });
+        assert.ok(diff.firstCall.calledWith('vscode.diff', remote.uri, draft.uri));
+        await saveOpenNote();
+        assert.strictEqual(update.callCount, 2);
+        assert.strictEqual(diff.callCount, 2);
+        assert.strictEqual(update.secondCall.args[1].revision, 2);
+        assert.strictEqual(update.secondCall.args[1].language, 'plaintext');
+        assert.strictEqual(update.secondCall.args[1].is_public, false);
+
+        await saveOpenNote();
+        assert.deepStrictEqual(update.thirdCall.args[1], {
+            kind: 'note', revision: 3, title: 'Runbook', description: '', content: 'Local draft',
+            language: 'plaintext', is_public: false, is_archived: true, expires_at: nextRevision.expires_at,
+            folder_id: 8, tags: ['ops'],
+        });
+    });
+
+    for (const change of ['deleted', 'converted'] as const) {
+        test(`a ${change} note cannot become the draft's save target`, async () => {
+            const note: Snippet = {
+                id: change, kind: 'note', revision: 1, title: 'Runbook', description: '',
+                content: '# Old note', language: 'markdown', is_favorite: false, is_public: false,
+            };
+            const changed = change === 'deleted' ? { deleted_at: '2030-01-01T00:00:00Z' } : { kind: 'snippet' as const };
+            const draft = { uri: vscode.Uri.parse(`untitled:${change}`), getText: () => 'Keep draft', languageId: 'markdown' };
+            const get = sinon.stub(api, 'getSnippet').resolves({ ...note, revision: 2, ...changed });
+            get.onFirstCall().resolves(note);
+            const update = sinon.stub(api, 'updateSnippet').rejects(new NoteConflictError());
+            const open = sinon.stub(vscode.workspace, 'openTextDocument').resolves(draft as vscode.TextDocument);
+            sinon.stub(vscode.window, 'showTextDocument').resolves({} as vscode.TextEditor);
+            sinon.stub(vscode.window, 'activeTextEditor').get(() => ({ document: draft }));
+            const warn = sinon.stub(vscode.window, 'showWarningMessage');
+            warn.callsFake(async (_message, action) => action as any);
+            await openInVSCode(note);
+            await saveOpenNote();
+            assert.strictEqual(update.callCount, 1);
+            assert.strictEqual(open.callCount, 1);
+            assert.match(String(warn.secondCall.args[0]), /no current note/);
+            assert.strictEqual(draft.getText(), 'Keep draft');
+        });
+    }
 
     test('creates a private Markdown note, previews its draft, and updates the newly saved revision', async () => {
         const doc = { uri: vscode.Uri.parse('untitled:NewNote'), getText: () => '# Release notes\n\nChanges', languageId: 'markdown' };

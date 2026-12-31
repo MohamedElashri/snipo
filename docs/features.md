@@ -62,6 +62,8 @@ also served at `/api/v1/openapi.json`.
 ## Backups
 
 Settings can export JSON or ZIP and import using `replace`, `merge`, or `skip`.
+Local and S3 restores show import counts and any reported errors in Settings.
+**Replace all** asks for confirmation and rolls back if restoration fails.
 Supplying a backup password produces an AES-256-GCM encrypted `.enc` file.
 Restoration requires the password and the same `SNIPO_ENCRYPTION_SALT` used for
 export; see [Data and backups](../SECURITY.md#data-and-backups).
@@ -130,6 +132,10 @@ link to an existing private note. Folder paths distinguish destinations with
 the same title. In VS Code, use the **Notes** view and
 **Snipo: Save Note**. In the terminal, use **Tab** to switch to Notes and **n**
 to create a note.
+
+If a note changes while you edit it in VS Code or Snippy, review the latest
+saved note before saving again. Your draft stays open, and saving against the
+reviewed revision uses the newer sharing settings.
 
 ## Keyboard shortcuts
 

@@ -13,10 +13,10 @@ import (
 var ErrTemplateConflict = errors.New("template changed since it was opened")
 
 type TemplateRepository struct {
-	db *sql.DB
+	db DBTX
 }
 
-func NewTemplateRepository(db *sql.DB) *TemplateRepository {
+func NewTemplateRepository(db DBTX) *TemplateRepository {
 	return &TemplateRepository{db: db}
 }
 
@@ -82,7 +82,7 @@ func (r *TemplateRepository) Save(ctx context.Context, id string, expected int, 
 	if err != nil {
 		return nil, err
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func (r *TemplateRepository) SetStatus(ctx context.Context, id string, state *st
 }
 
 func (r *TemplateRepository) Purge(ctx context.Context, id string) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return err
 	}
@@ -188,7 +188,7 @@ func templateHistory(ctx context.Context, db templateQueryer, query, id string) 
 }
 
 func (r *TemplateRepository) Snapshots(ctx context.Context) ([]models.TemplateSnapshot, error) {
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := beginTx(ctx, r.db, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +224,7 @@ func (r *TemplateRepository) Snapshots(ctx context.Context) ([]models.TemplateSn
 }
 
 func (r *TemplateRepository) RestoreSnapshots(ctx context.Context, items []models.TemplateSnapshot, replace bool) (int, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -288,7 +288,7 @@ type rowQuerier interface {
 }
 
 func (r *SnippetRepository) CreateFromTemplate(ctx context.Context, input *models.SnippetInput, trackUse bool) (*models.Snippet, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return nil, err
 	}

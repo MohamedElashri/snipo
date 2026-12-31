@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { api, Snippet, PickerSnippet, configuredServerURL } from './api';
+import { api, Snippet, PickerSnippet, NoteConflictError, configuredServerURL } from './api';
 
 const ALLOWED_LANGUAGES = [
     "tex", "bibtex", "cuda", "plaintext", "javascript", "typescript", "python", "go", "rust", "java", "c", "cpp", "csharp",
@@ -476,7 +476,13 @@ export async function openInVSCode(arg?: any) {
 }
 
 
-const noteDocuments = new Map<string, { note?: Snippet; server: string; saving: boolean }>();
+interface NoteDocument {
+    note?: Snippet;
+    server: string;
+    saving: boolean;
+}
+
+const noteDocuments = new Map<string, NoteDocument>();
 
 export async function newNote() {
     if (!(await api.isConfigured())) {
@@ -517,6 +523,38 @@ export function forgetNoteDocument(document: vscode.TextDocument) {
     noteDocuments.delete(document.uri.toString());
 }
 
+async function reviewNoteConflict(doc: vscode.TextDocument, entry: NoteDocument, note: Snippet) {
+    const stillOpen = () => noteDocuments.get(doc.uri.toString()) === entry && entry.server === configuredServerURL();
+    const compare = 'Compare with Server';
+    const action = await vscode.window.showWarningMessage('This note changed on the server. Your draft is still open.', compare);
+    if (action !== compare || !stillOpen()) return;
+
+    const latest = await api.getSnippet(note.id, { offlineFallback: false });
+    if (!stillOpen()) return;
+    if (!latest || latest.deleted_at || latest.kind !== 'note') {
+        vscode.window.showWarningMessage('There is no current note to review. Your draft is still open.');
+        return;
+    }
+
+    const remote = await vscode.workspace.openTextDocument({ content: latest.content, language: latest.language });
+    await vscode.commands.executeCommand('vscode.diff', remote.uri, doc.uri, 'Snipo Note - Server and Draft');
+    const useRevision = 'Use Reviewed Revision';
+    const choice = await vscode.window.showWarningMessage(
+        'Review the comparison and merge changes into your draft. Using this revision keeps the current server settings.',
+        useRevision,
+    );
+    if (choice !== useRevision || !stillOpen()) return;
+
+    if (latest.language !== note.language && latest.language !== doc.languageId) {
+        const updated = await vscode.languages.setTextDocumentLanguage(doc, latest.language);
+        if (updated.isClosed || entry.server !== configuredServerURL()) return;
+        // VS Code closes and reopens the document when its language changes.
+        noteDocuments.set(updated.uri.toString(), entry);
+    }
+    entry.note = latest;
+    vscode.window.showInformationMessage('Reviewed revision selected. Save Note when your draft is ready.');
+}
+
 export async function saveOpenNote() {
     const doc = vscode.window.activeTextEditor?.document;
     const entry = doc && noteDocuments.get(doc.uri.toString());
@@ -552,6 +590,9 @@ export async function saveOpenNote() {
             folder_id: note.folders?.[0]?.id, tags: note.tags?.map(tag => tag.name),
         });
         if (saved) entry.note = saved;
+    } catch (error) {
+        if (!(error instanceof NoteConflictError) || !note) throw error;
+        await reviewNoteConflict(doc, entry, note);
     } finally {
         entry.saving = false;
     }

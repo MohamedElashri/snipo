@@ -51,6 +51,11 @@ Choose Markdown or plain text and write in the editor. **Snipo: Preview Markdown
 opens a side-by-side preview. Use **Snipo: Save Note** to save a new note or send
 changes to an existing note back to your server.
 
+If the note changed on the server while you were editing, choose **Compare with
+Server** to review the latest version alongside your draft. Merge your changes
+in the draft, select **Use Reviewed Revision**, then run **Snipo: Save Note**
+when ready. The saved note uses the newer server settings.
+
 ## Templates
 
 Run **Snipo: Use Template** in the Command Palette. Pick a template and fill in
