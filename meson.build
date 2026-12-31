@@ -40,7 +40,9 @@ test('tui', go, args: ['test', '-mod=readonly', './...'],
 npm = find_program('npm', required: false)
 bash = find_program('bash', required: false)
 if npm.found() and bash.found()
-  run_target('setup-extensions', command: [npm, '--prefix', source, 'ci'])
+  run_target('setup-extensions',
+    command: [bash, '-c', '"$1" --prefix "$2" ci && "$1" --prefix "$2" run build --workspace @snipo/api-client',
+              'setup-extensions', npm, source])
   run_target('browser-extensions', command: [bash, files('extension/build.sh'), 'all'])
   run_target('vscode-extension', command: [npm, '--prefix', source / 'vscode-extension',
                                            'run', 'vscode:prepublish'])
