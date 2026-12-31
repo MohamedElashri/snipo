@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.10] - 2026-12-31
 
 ### Changed
 
@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request, including unmatched routes.
 - Read the log level, log format, and base path from `.env` in Docker Compose.
 - **Chrome and Firefox:** Show folder paths when choosing where to append a capture.
+- **VS Code:** Search filenames and secondary-file content in snippet and note
+  pickers, load more matches, and choose a file to open or insert.
+- Add an optional Meson build for local server and Snippy development.
 
 ### Fixed
 
@@ -24,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deployment guide.
 - **Chrome and Firefox:** Reject connection checks that return HTML or another
   response without a Snipo snippet list.
+- **VS Code:** Save just the declaration from the symbol CodeLens.
+
+[All changes since 2.2.9](https://github.com/MohamedElashri/snipo/compare/v2.2.9...v2.2.10)
 
 ## [2.2.9] - 2026-12-25
 
