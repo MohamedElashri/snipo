@@ -12,7 +12,6 @@ const PATCHES_DIR = path.join(__dirname, '..', '..', 'patches');
 
 const vendorConfig = {
   js: {
-    'htmx.min.js': 'htmx.org/dist/htmx.min.js',
     'alpine.min.js': 'alpinejs/dist/cdn.min.js',
     'alpine-collapse.min.js': '@alpinejs/collapse/dist/cdn.min.js',
     'marked.min.js': 'marked/lib/marked.umd.js',

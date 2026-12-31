@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Markdown sanitizer:** Drop dangerous and foreign-content elements outright,
   separate `href` and `src` URL checks, allow only disabled checkbox inputs,
   and restrict table `align` and code `class` values.
+- **Web frontend:** Remove the unused vendored `htmx.min.js` dependency and
+  script tag from web pages.
 
 ## [2.2.10] - 2026-12-31
 
