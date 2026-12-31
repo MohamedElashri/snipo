@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in-memory rate-limit maps, and report the configured window in `Retry-After`.
 - Replace the single global password verification lock with a bounded semaphore and per-IP in-flight tracking so one client cannot block other logins.
 - Harden the Markdown preview sanitizer to reject protocol-relative and backslash-containing URLs, restrict code block classes to `language-*` tokens, and pass explicit `{ breaks: true, gfm: true }` options when rendering snippet Markdown previews.
+- Tighten web CSP headers by removing `'unsafe-inline'` and `blob:` from `script-src`, adding `object-src 'none'`, moving page config and theme initialization to an external bootstrap script, and dropping the deprecated `X-XSS-Protection` header.
 
 ### Security
 

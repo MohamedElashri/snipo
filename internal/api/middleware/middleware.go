@@ -72,10 +72,9 @@ func SecurityHeaders(next http.Handler) http.Handler {
 			w.Header().Set("X-API-Version", APIVersion)
 		}
 
-		// Prevent XSS
+		// Prevent MIME sniffing and framing
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("X-XSS-Protection", "1; mode=block")
 
 		// Content Security Policy - differentiate between API and web routes
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -88,12 +87,13 @@ func SecurityHeaders(next http.Handler) http.Handler {
 			// Full CSP for web UI routes
 			w.Header().Set("Content-Security-Policy", strings.Join([]string{
 				"default-src 'self'",
-				"script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:", // unsafe-eval needed for Alpine.js, blob for Ace workers
+				"script-src 'self' 'unsafe-eval'", // unsafe-eval required by Alpine.js standard build
 				"style-src 'self' 'unsafe-inline'",
 				"img-src 'self' data: blob:",
 				"font-src 'self'",
 				"connect-src 'self'",
-				"worker-src 'self' blob:", // Allow Ace Editor web workers
+				"worker-src 'self' blob:", // Allow Ace and Monaco web workers
+				"object-src 'none'",
 				"frame-ancestors 'none'",
 				"form-action 'self'",
 				"base-uri 'self'",

@@ -24,31 +24,13 @@
     <!-- Custom styles - Modular CSS structure -->
     <link rel="stylesheet" href="{{.AssetBasePath}}/css/main.css">
     
-    <!-- Global configuration -->
-    <script>
-        window.SNIPO_CONFIG = {
-            basePath: '{{.BasePath}}',
-            assetBasePath: '{{.AssetBasePath}}',
-            authDisabled: {{.AuthDisabled}},
-            demoMode: {{.DemoMode}}
-        };
-    </script>
-    
-    <!-- Initialize theme before page renders to prevent flash -->
-    <script>
-        (function() {
-            const theme = localStorage.getItem('snipo-theme') || 'dark';
-            document.documentElement.setAttribute('data-theme', theme);
-            // Update Prism theme link
-            const prismLink = document.getElementById('prism-theme');
-            if (prismLink) {
-                const assetBasePath = window.SNIPO_CONFIG.assetBasePath;
-                prismLink.href = theme === 'dark' 
-                    ? assetBasePath + '/vendor/css/prism-tomorrow.min.css'
-                    : assetBasePath + '/vendor/css/prism.min.css';
-            }
-        })();
-    </script>
+    <!-- Global configuration and initial theme (external script avoids unsafe-inline) -->
+    <script id="snipo-bootstrap"
+        src="{{.AssetBasePath}}/js/bootstrap.js"
+        data-base-path="{{.BasePath}}"
+        data-asset-base-path="{{.AssetBasePath}}"
+        data-auth-disabled="{{.AuthDisabled}}"
+        data-demo-mode="{{.DemoMode}}"></script>
 </head>
 <body>
     {{template "content" .}}
