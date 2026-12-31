@@ -10,6 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
+)
+
+const (
+	maxResponseBodyBytes = 32 << 20 // 32 MiB
+	maxErrorBodyBytes    = 512
 )
 
 type Client struct {
@@ -59,9 +65,12 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		return fmt.Errorf("API redirect refused (status %d); configure the final Snipo URL", resp.StatusCode)
 	}
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes+1))
 	if err != nil {
 		return fmt.Errorf("failed to read response: %w", err)
+	}
+	if len(respBody) > maxResponseBodyBytes {
+		return fmt.Errorf("response body exceeds %d bytes", maxResponseBodyBytes)
 	}
 
 	if resp.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/api/v1/templates?") {
@@ -70,7 +79,7 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 	if resp.StatusCode >= 400 {
 		var errResp ErrorResponse
 		if err := json.Unmarshal(respBody, &errResp); err != nil {
-			return fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(respBody))
+			return fmt.Errorf("API error (status %d): %s", resp.StatusCode, truncateErrorBody(respBody))
 		}
 		errMsg := errResp.Error.Message
 		if errResp.Error.Details != nil {
@@ -96,6 +105,18 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 	}
 
 	return nil
+}
+
+func truncateErrorBody(body []byte) string {
+	s := strings.TrimSpace(string(body))
+	if len(s) <= maxErrorBodyBytes {
+		return s
+	}
+	n := maxErrorBodyBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "... (truncated)"
 }
 
 func (c *Client) Health() (*HealthResponse, error) {
