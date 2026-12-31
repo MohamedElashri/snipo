@@ -2,12 +2,14 @@
 import { api } from '../../modules/api.js';
 import { showToast } from '../../modules/toast.js';
 
+const replaceConfirmation = 'Replace all library data with this backup? This deletes current items and restores the contents of the backup.';
+
 export const backupMixin = {
   backupOptions: { format: 'json', password: '' },
   importOptions: { strategy: 'merge', password: '' },
   backupFile: null,
   backupLoading: false,
-  importResult: null,
+  restoreResult: null,
   s3Status: { enabled: false },
   s3Backups: [],
 
@@ -56,15 +58,14 @@ export const backupMixin = {
   },
 
   async importBackup() {
+    if (this.backupLoading) return;
     if (!this.backupFile) {
       showToast('Please select a backup file', 'error');
       return;
     }
+    if (this.importOptions.strategy === 'replace' && !confirm(replaceConfirmation)) return;
 
-    this.backupLoading = true;
-    this.importResult = null;
-
-    try {
+    const complete = await this.runBackupRestore('Backup import', async () => {
       const formData = new FormData();
       formData.append('file', this.backupFile);
       formData.append('strategy', this.importOptions.strategy);
@@ -80,25 +81,56 @@ export const backupMixin = {
       });
 
       const result = await response.json();
-
       if (!response.ok) {
-        throw new Error(result.error?.message || 'Import failed');
+        throw new Error(result?.error?.message || 'Import failed');
+      }
+      return result && Object.hasOwn(result, 'data') ? result.data : result;
+    });
+
+    if (complete) {
+      this.backupFile = null;
+      if (this.$refs?.backupFile) this.$refs.backupFile.value = '';
+    }
+  },
+
+  async runBackupRestore(label, restore) {
+    this.backupLoading = true;
+    this.restoreResult = null;
+    try {
+      const result = await restore();
+      if (!result || result.error) {
+        throw new Error(result?.error?.message || `${label} failed`);
       }
 
-      this.importResult = result.data ?? result;
-      this.backupFile = null;
+      const errors = result.errors ?? [];
+      const counts = result.restored === undefined ? {
+        Snippets: result.snippets_imported,
+        Tags: result.tags_imported,
+        Folders: result.folders_imported,
+        Templates: result.templates_imported ?? 0
+      } : { 'Items restored': result.restored };
+      const heading = `${label} ${errors.length ? 'finished with errors' : 'complete'}`;
 
-      await Promise.all([
-        this.loadSnippets(),
-        this.loadTags(),
-        this.loadFolders()
+      const refreshed = await Promise.allSettled([
+        this.loadSnippets(), this.loadTags(), this.loadFolders(),
+        this.loadFavoritesCount(), this.loadTotalCount()
       ]);
-
-      showToast('Backup imported successfully');
-    } catch (err) {
-      showToast(err.message || 'Failed to import backup', 'error');
+      const refreshFailed = Boolean(this.loadError) || refreshed.some(result => result.status === 'rejected');
+      this.restoreResult = { heading, counts, errors, refreshFailed };
+      showToast(heading, errors.length || refreshFailed ? 'warning' : 'success');
+      return errors.length === 0;
+    } catch (error) {
+      const heading = `${label} failed`;
+      const message = error?.message || heading;
+      this.restoreResult = { heading, counts: {}, errors: [message], refreshFailed: false };
+      showToast(message, 'error');
+      return false;
+    } finally {
+      this.backupLoading = false;
+      if (this.showSettings && this.settingsTab === 'backup') {
+        this.$nextTick(() => this.$refs.backupResult?.scrollIntoView({ block: 'nearest' }));
+      }
     }
-    this.backupLoading = false;
   },
 
   async loadS3Status() {
@@ -147,30 +179,16 @@ export const backupMixin = {
   },
 
   async restoreFromS3(key) {
-    if (!confirm('Restore from this backup? This will import the backup data.')) return;
+    if (this.backupLoading) return;
+    const strategy = this.importOptions.strategy;
+    const message = strategy === 'replace' ? replaceConfirmation : 'Restore from this S3 backup?';
+    if (!confirm(message)) return;
 
-    this.backupLoading = true;
-    try {
-      const result = await api.post('/api/v1/backup/s3/restore', {
-        key: key,
-        strategy: this.importOptions.strategy,
-        password: this.importOptions.password
-      });
-
-      if (result && !result.error) {
-        await Promise.all([
-          this.loadSnippets(),
-          this.loadTags(),
-          this.loadFolders()
-        ]);
-        showToast('Backup restored successfully');
-      } else {
-        throw new Error(result?.error?.message || 'Restore failed');
-      }
-    } catch (err) {
-      showToast(err.message || 'Failed to restore from S3', 'error');
-    }
-    this.backupLoading = false;
+    await this.runBackupRestore('S3 restore', () => api.post('/api/v1/backup/s3/restore', {
+      key,
+      strategy,
+      password: this.importOptions.password
+    }));
   },
 
   async deleteS3Backup(key) {

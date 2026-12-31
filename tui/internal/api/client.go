@@ -70,7 +70,10 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 	if resp.StatusCode >= 400 {
 		var errResp ErrorResponse
 		if err := json.Unmarshal(respBody, &errResp); err != nil {
-			return fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(respBody))
+			return &RequestError{
+				StatusCode: resp.StatusCode,
+				message:    fmt.Sprintf("API error (status %d): %s", resp.StatusCode, string(respBody)),
+			}
 		}
 		errMsg := errResp.Error.Message
 		if errResp.Error.Details != nil {
@@ -86,7 +89,12 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 				errMsg = fmt.Sprintf("%s: %v", errMsg, errResp.Error.Details)
 			}
 		}
-		return fmt.Errorf("API error: %s", errMsg)
+		return &RequestError{
+			StatusCode: resp.StatusCode,
+			Code:       errResp.Error.Code,
+			details:    errResp.Error.Details,
+			message:    "API error: " + errMsg,
+		}
 	}
 
 	if result != nil && len(respBody) > 0 {

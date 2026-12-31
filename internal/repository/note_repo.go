@@ -48,7 +48,7 @@ func (r *SnippetRepository) ConvertKind(ctx context.Context, id, kind string) er
 // UpdateNote writes the canonical body, any existing file representation and
 // folder membership in one transaction.
 func (r *SnippetRepository) UpdateNote(ctx context.Context, id string, input *models.SnippetInput, setFolder bool) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return err
 	}
