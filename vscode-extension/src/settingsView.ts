@@ -113,6 +113,7 @@ export class SettingsViewProvider implements vscode.WebviewViewProvider {
                     const config = vscode.workspace.getConfiguration('snipo');
                     await config.update('apiUrl', undefined, vscode.ConfigurationTarget.Global);
                     await this._context.secrets.delete('snipo.apiToken');
+                    await api.clearCache();
                     vscode.window.showInformationMessage('Disconnected from Snipo.');
                     webviewView.webview.postMessage({ type: 'disconnected' });
                     vscode.commands.executeCommand('snipo.refreshTree');

@@ -2,8 +2,8 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import * as sinon from 'sinon';
 import { useTemplate } from '../templates';
-import { searchAndInsertSnippet, saveSelectedSnippet, updateSnippet, openInSnipo, openInVSCode, newNote, previewOpenNote, saveOpenNote } from '../commands';
-import { api, PickerSnippet, Snippet } from '../api';
+import { searchAndInsertSnippet, insertSnippetFromTree, saveSelectedSnippet, updateSnippet, openInSnipo, openInVSCode, newNote, previewOpenNote, saveOpenNote, forgetNoteDocument } from '../commands';
+import { api, NoteConflictError, PickerSnippet, Snippet } from '../api';
 import { SnipoCodeLensProvider } from '../providers';
 
 suite('Commands Test Suite', () => {
@@ -20,6 +20,18 @@ suite('Commands Test Suite', () => {
             { id: 2, filename: 'health.sh', content: 'echo health', language: 'bash' },
         ],
     };
+
+    function selectSnippet(snippet: Pick<Snippet, 'id' | 'title'>) {
+        let accept: () => void = () => {};
+        const picker = {
+            selectedItems: [{ snippet }],
+            onDidChangeValue: () => {}, onDidHide: () => {},
+            onDidAccept: (fn: () => void) => { accept = fn; },
+            show: () => queueMicrotask(accept), hide: () => {}, dispose: () => {}
+        };
+        sinon.stub(vscode.window, 'createQuickPick').returns(picker as any);
+        sinon.stub(api, 'getSnippets').resolves([]);
+    }
 
     setup(() => {
         showQuickPickStub = sinon.stub(vscode.window, 'showQuickPick');
@@ -167,51 +179,55 @@ suite('Commands Test Suite', () => {
 
     test('updateSnippet - cancelling language does not overwrite snippet', async () => {
         const update = sinon.stub(api, 'updateSnippet');
-        let accept: () => void = () => {};
-        const picker: any = {
-            selectedItems: [{ snippet: { id: 'existing', title: 'Existing' } }],
-            onDidChangeValue: () => {}, onDidHide: () => {},
-            onDidAccept: (fn: () => void) => { accept = fn; },
-            show: () => queueMicrotask(accept), hide: () => {}, dispose: () => {}
-        };
-        sinon.stub(vscode.window, 'createQuickPick').returns(picker);
-        sinon.stub(api, 'getSnippets').resolves([]);
+        const snippet = { ...savedBundle, files: [] };
+        selectSnippet(snippet);
+        sinon.stub(api, 'getSnippet').resolves(snippet);
         showQuickPickStub.resolves(undefined);
         await updateSnippet();
+        assert.ok(showQuickPickStub.calledOnce);
         assert.strictEqual(update.called, false);
     });
 
-    for (const fileCount of [0, 1, 2]) {
-        test(`update preserves metadata and ${fileCount} existing files`, async () => {
+    for (const { fileCount, selectedIndex } of [
+        { fileCount: 0, selectedIndex: 0 }, { fileCount: 1, selectedIndex: 0 },
+        { fileCount: 2, selectedIndex: 0 }, { fileCount: 2, selectedIndex: 1 },
+    ]) {
+        test(`update preserves metadata with ${fileCount} files and selection ${selectedIndex}`, async () => {
             const current: any = {
                 id: 'existing', title: 'Latest title', description: 'Keep description',
                 content: 'old', language: 'python', is_public: true, is_archived: true,
                 expires_at: '2030-01-01T00:00:00Z', folders: [{ id: 7 }],
                 files: Array.from({ length: fileCount }, (_, i) => ({
-                    id: i + 1, filename: `file${i}.py`, content: `original ${i}`, language: 'python'
+                    id: i + 1, filename: `file${i}.py`, content: `original ${i}`, language: 'python',
+                    snippet_id: 'existing', sort_order: i,
+                    created_at: '2026-01-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z',
                 }))
             };
             const get = sinon.stub(api, 'getSnippet').resolves(current);
             const update = sinon.stub(api, 'updateSnippet').resolves(null);
-            let accept: () => void = () => {};
-            const picker: any = {
-                selectedItems: [{ snippet: { id: 'existing', title: 'Stale title' } }],
-                onDidChangeValue: () => {}, onDidHide: () => {},
-                onDidAccept: (fn: () => void) => { accept = fn; },
-                show: () => queueMicrotask(accept), hide: () => {}, dispose: () => {}
-            };
-            sinon.stub(vscode.window, 'createQuickPick').returns(picker);
-            sinon.stub(api, 'getSnippets').resolves([]);
-            showQuickPickStub.resolves({ label: 'typescript' });
+            selectSnippet({ id: current.id, title: 'Stale title' });
+            showQuickPickStub.callsFake(async items => items[0].file ? items[selectedIndex] : { label: 'typescript' });
+            const latest = selectedIndex > 0 ? {
+                ...current,
+                description: 'Newer description',
+                files: [{ ...current.files[0], content: 'Newer sibling' }, current.files[1]],
+            } : current;
+            get.onSecondCall().resolves(latest);
             await updateSnippet();
-            assert.strictEqual(get.calledOnceWith('existing'), true);
+            assert.strictEqual(get.callCount, 2);
+            assert.ok(get.alwaysCalledWithExactly('existing', { offlineFallback: false }));
+            assert.strictEqual(showQuickPickStub.callCount, fileCount > 1 ? 2 : 1);
             const payload = update.firstCall.args[1];
             assert.deepStrictEqual(payload, {
-                title: current.title, description: current.description,
-                is_public: true, is_archived: true, expires_at: current.expires_at,
-                folder_id: 7, content: 'const test = true;', language: 'typescript',
-                files: current.files.map((file: any, i: number) => i === 0
-                    ? { ...file, content: 'const test = true;', language: 'typescript' } : file)
+                title: latest.title, description: latest.description,
+                is_public: true, is_archived: true, expires_at: latest.expires_at,
+                folder_id: 7, content: selectedIndex > 0 ? latest.content : 'const test = true;',
+                language: selectedIndex > 0 ? latest.language : 'typescript',
+                files: latest.files.map(({ id, filename, content, language }: any, i: number) => ({
+                    id, filename,
+                    content: i === selectedIndex ? 'const test = true;' : content,
+                    language: i === selectedIndex ? 'typescript' : language,
+                }))
             });
             // Failed reads must never fall back to overwriting from the picker.
             get.resolves(null);
@@ -221,6 +237,50 @@ suite('Commands Test Suite', () => {
             assert.strictEqual(update.called, false);
         });
     }
+
+    test('update stops if the selected saved file disappears', async () => {
+        selectSnippet(savedBundle);
+        const get = sinon.stub(api, 'getSnippet');
+        get.onFirstCall().resolves(savedBundle);
+        get.onSecondCall().resolves({ ...savedBundle, files: savedBundle.files!.slice(0, 1) });
+        const update = sinon.stub(api, 'updateSnippet');
+        const warning = sinon.stub(vscode.window, 'showWarningMessage').resolves();
+        showQuickPickStub.callsFake(async items => items[0].file ? items[1] : { label: 'typescript' });
+        await updateSnippet();
+        assert.ok(update.notCalled);
+        assert.ok(warning.calledOnce);
+    });
+
+    test('search, sidebar insertion, and editor opening can choose a second saved file', async () => {
+        const summary = { ...savedBundle, files: undefined };
+        selectSnippet(summary);
+        const get = sinon.stub(api, 'getSnippet').resolves(savedBundle);
+        showQuickPickStub.callsFake(async items => items[1]);
+        await searchAndInsertSnippet();
+        await insertSnippetFromTree({ snippet: savedBundle });
+        const open = sinon.stub(vscode.workspace, 'openTextDocument').resolves({} as any);
+        sinon.stub(vscode.window, 'showTextDocument').resolves({} as any);
+        await openInVSCode(summary);
+
+        assert.ok(get.firstCall.calledWithExactly(summary.id, { offlineFallback: summary }));
+        assert.deepStrictEqual(showQuickPickStub.firstCall.args[0].map((item: vscode.QuickPickItem) => item.label), ['compose.yaml', 'health.sh']);
+        assert.strictEqual(insertSnippetStub.callCount, 2);
+        assert.ok(insertSnippetStub.getCalls().every(call => call.args[0].value === 'echo health'));
+        assert.deepStrictEqual(open.firstCall.args[0], { language: 'shellscript', content: 'echo health' });
+    });
+
+    test('legacy sidebar insertion proceeds without a file picker, and cancelling a file leaves the editor alone', async () => {
+        const legacy = { ...savedBundle, files: undefined, content: 'Legacy code' };
+        const get = sinon.stub(api, 'getSnippet').resolves(legacy);
+        await insertSnippetFromTree(legacy);
+        assert.ok(showQuickPickStub.notCalled);
+        assert.strictEqual(insertSnippetStub.firstCall.args[0].value, 'Legacy code');
+
+        get.resolves(savedBundle);
+        showQuickPickStub.resolves(undefined);
+        await insertSnippetFromTree(savedBundle);
+        assert.strictEqual(insertSnippetStub.callCount, 1);
+    });
 
     test('saveSelectedSnippet - fails if unconfigured', async () => {
         isConfiguredStub.resolves(false);
@@ -383,6 +443,86 @@ suite('Commands Test Suite', () => {
             folder_id: 12, tags: ['ops']
         });
     });
+
+    test('reviewing repeated note conflicts keeps the draft and saves only on the next explicit command', async () => {
+        const note: Snippet = {
+            id: 'conflict', kind: 'note', revision: 1, title: 'Runbook', description: '',
+            content: '# Old note', language: 'markdown', is_favorite: false, is_public: true,
+        };
+        const firstRevision: Snippet = {
+            ...note, revision: 2, content: 'Changed upstream', language: 'plaintext', is_public: false,
+            folders: [{ id: 8, name: 'New folder' }], tags: [{ id: 4, name: 'ops', color: '' }],
+        };
+        const nextRevision = { ...firstRevision, revision: 3, is_archived: true, expires_at: '2030-01-01T00:00:00Z' };
+        const draft = { uri: vscode.Uri.parse('untitled:Conflict'), getText: () => 'Local draft', languageId: 'markdown' };
+        const remote = { uri: vscode.Uri.parse('untitled:LatestNote') };
+        const get = sinon.stub(api, 'getSnippet');
+        get.onFirstCall().resolves(note);
+        get.onSecondCall().resolves(firstRevision);
+        get.onThirdCall().resolves(nextRevision);
+        const update = sinon.stub(api, 'updateSnippet');
+        update.onFirstCall().rejects(new NoteConflictError());
+        update.onSecondCall().rejects(new NoteConflictError());
+        update.onThirdCall().resolves({ ...nextRevision, revision: 4 });
+        const open = sinon.stub(vscode.workspace, 'openTextDocument').resolves(remote as vscode.TextDocument);
+        open.onFirstCall().resolves(draft as vscode.TextDocument);
+        sinon.stub(vscode.window, 'showTextDocument').resolves({} as vscode.TextEditor);
+        sinon.stub(vscode.window, 'activeTextEditor').get(() => ({ document: draft }));
+        const diff = sinon.stub(vscode.commands, 'executeCommand').resolves();
+        const warn = sinon.stub(vscode.window, 'showWarningMessage');
+        warn.callsFake(async (_message, action) => action as any);
+        sinon.stub(vscode.window, 'showInformationMessage').resolves();
+        sinon.stub(vscode.languages, 'setTextDocumentLanguage').callsFake(async (document, language) => {
+            forgetNoteDocument(document);
+            draft.languageId = language;
+            return draft as vscode.TextDocument;
+        });
+
+        await openInVSCode(note);
+        await saveOpenNote();
+        assert.strictEqual(update.callCount, 1);
+        assert.ok(get.secondCall.calledWithExactly(note.id, { offlineFallback: false }));
+        assert.deepStrictEqual(open.secondCall.args[0], { content: firstRevision.content, language: firstRevision.language });
+        assert.ok(diff.firstCall.calledWith('vscode.diff', remote.uri, draft.uri));
+        await saveOpenNote();
+        assert.strictEqual(update.callCount, 2);
+        assert.strictEqual(diff.callCount, 2);
+        assert.strictEqual(update.secondCall.args[1].revision, 2);
+        assert.strictEqual(update.secondCall.args[1].language, 'plaintext');
+        assert.strictEqual(update.secondCall.args[1].is_public, false);
+
+        await saveOpenNote();
+        assert.deepStrictEqual(update.thirdCall.args[1], {
+            kind: 'note', revision: 3, title: 'Runbook', description: '', content: 'Local draft',
+            language: 'plaintext', is_public: false, is_archived: true, expires_at: nextRevision.expires_at,
+            folder_id: 8, tags: ['ops'],
+        });
+    });
+
+    for (const change of ['deleted', 'converted'] as const) {
+        test(`a ${change} note cannot become the draft's save target`, async () => {
+            const note: Snippet = {
+                id: change, kind: 'note', revision: 1, title: 'Runbook', description: '',
+                content: '# Old note', language: 'markdown', is_favorite: false, is_public: false,
+            };
+            const changed = change === 'deleted' ? { deleted_at: '2030-01-01T00:00:00Z' } : { kind: 'snippet' as const };
+            const draft = { uri: vscode.Uri.parse(`untitled:${change}`), getText: () => 'Keep draft', languageId: 'markdown' };
+            const get = sinon.stub(api, 'getSnippet').resolves({ ...note, revision: 2, ...changed });
+            get.onFirstCall().resolves(note);
+            const update = sinon.stub(api, 'updateSnippet').rejects(new NoteConflictError());
+            const open = sinon.stub(vscode.workspace, 'openTextDocument').resolves(draft as vscode.TextDocument);
+            sinon.stub(vscode.window, 'showTextDocument').resolves({} as vscode.TextEditor);
+            sinon.stub(vscode.window, 'activeTextEditor').get(() => ({ document: draft }));
+            const warn = sinon.stub(vscode.window, 'showWarningMessage');
+            warn.callsFake(async (_message, action) => action as any);
+            await openInVSCode(note);
+            await saveOpenNote();
+            assert.strictEqual(update.callCount, 1);
+            assert.strictEqual(open.callCount, 1);
+            assert.match(String(warn.secondCall.args[0]), /no current note/);
+            assert.strictEqual(draft.getText(), 'Keep draft');
+        });
+    }
 
     test('creates a private Markdown note, previews its draft, and updates the newly saved revision', async () => {
         const doc = { uri: vscode.Uri.parse('untitled:NewNote'), getText: () => '# Release notes\n\nChanges', languageId: 'markdown' };

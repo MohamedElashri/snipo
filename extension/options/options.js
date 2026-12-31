@@ -17,18 +17,31 @@ function showStatus(message, type = 'success') {
     }
 }
 
-async function requestServerAccess(instanceUrl) {
-    if (!chrome.runtime.getManifest().optional_host_permissions?.length) return;
-
+function parseServerUrl(instanceUrl) {
     let server;
     try {
-        server = new URL(instanceUrl);
+        server = new URL(instanceUrl.trim().replace(/\/+$/, ''));
     } catch {
         throw new Error('Invalid Instance URL.');
     }
     if (!['http:', 'https:'].includes(server.protocol) || server.username || server.password) {
         throw new Error('Enter an HTTP or HTTPS Snipo URL without credentials.');
     }
+    return server;
+}
+
+function isLoopbackHost(hostname) {
+    const normalized = hostname.toLowerCase();
+    return normalized === 'localhost' ||
+        normalized.endsWith('.localhost') ||
+        normalized === '127.0.0.1' ||
+        normalized === '[::1]';
+}
+
+async function requestServerAccess(instanceUrl) {
+    if (!chrome.runtime.getManifest().optional_host_permissions?.length) return;
+
+    const server = parseServerUrl(instanceUrl);
 
     // Firefox match patterns apply to a hostname and scheme. The configured
     // URL still controls the port and path used for all API requests.
@@ -44,12 +57,7 @@ async function verifyConnection(instanceUrl, apiKey) {
     const normalizedUrl = instanceUrl.trim().replace(/\/+$/, '');
     apiKey = apiKey.trim();
 
-    // Validate URL format roughly
-    try {
-        new URL(normalizedUrl);
-    } catch (e) {
-        throw new Error('Invalid Instance URL.');
-    }
+    parseServerUrl(normalizedUrl);
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20000);
@@ -112,6 +120,18 @@ document.getElementById('test-btn').addEventListener('click', async () => {
     testBtn.disabled = true;
 
     try {
+        const server = parseServerUrl(instanceUrl);
+        if (server.protocol === 'http:' && !isLoopbackHost(server.hostname)) {
+            const confirmed = window.confirm(
+                'Warning: This URL uses unencrypted HTTP, which exposes your API key and snippets in transit. Save anyway?'
+            );
+            if (!confirmed) {
+                saveBtn.textContent = 'Save Configuration';
+                saveBtn.disabled = false;
+                showStatus('Save cancelled.', 'error');
+                return;
+            }
+        }
         await requestServerAccess(instanceUrl);
         await verifyConnection(instanceUrl, apiKey);
         showStatus('Connection successful!', 'success');
@@ -146,6 +166,18 @@ async function saveOptions(e) {
     saveBtn.disabled = true;
 
     try {
+        const server = parseServerUrl(instanceUrl);
+        if (server.protocol === 'http:' && !isLoopbackHost(server.hostname)) {
+            const confirmed = window.confirm(
+                'Warning: This URL uses unencrypted HTTP, which exposes your API key and snippets in transit. Save anyway?'
+            );
+            if (!confirmed) {
+                saveBtn.textContent = 'Save Configuration';
+                saveBtn.disabled = false;
+                showStatus('Save cancelled.', 'error');
+                return;
+            }
+        }
         await requestServerAccess(instanceUrl);
         await verifyConnection(instanceUrl, apiKey);
 

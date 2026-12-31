@@ -4339,7 +4339,9 @@ paths:
     post:
       tags: [Backup]
       summary: Import backup
-      description: Import data from a backup file
+      description: |
+        Import data from a backup file. Replacement rolls back if restoration
+        fails. Merge and skip can return counts and per-item errors together.
       operationId: importBackup
       security:
         - sessionCookie: []
@@ -4362,7 +4364,7 @@ paths:
                   enum: [replace, merge, skip]
                   default: merge
                   description: |
-                    - replace: Clear all data and import
+                    - replace: Replace library data in one transaction
                     - merge: Add new items, keep existing
                     - skip: Only add items that don't exist
                 password:
@@ -4374,7 +4376,11 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ImportResult'
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ImportResult'
         '400':
           description: Bad request - invalid file or format
           content:
@@ -4677,7 +4683,9 @@ paths:
     post:
       tags: [Backup]
       summary: Restore from S3
-      description: Restore data from an S3 backup
+      description: |
+        Restore data from an S3 backup. Replacement rolls back if restoration
+        fails. Merge and skip can return counts and per-item errors together.
       operationId: s3Restore
       security:
         - sessionCookie: []
@@ -4707,7 +4715,11 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ImportResult'
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/S3RestoreResult'
         '400':
           description: Bad request - invalid request or missing key
           content:
@@ -7334,6 +7346,24 @@ components:
       properties:
         uploaded:
           type: integer
+        errors:
+          type: array
+          items:
+            type: string
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+
+    S3RestoreResult:
+      type: object
+      required: [restored, started_at, finished_at]
+      properties:
+        restored:
+          type: integer
+          description: Total snippets, tags, folders, and templates restored
         errors:
           type: array
           items:

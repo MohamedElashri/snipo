@@ -30,6 +30,7 @@ const (
 	ViewTemplatePicker
 	ViewTemplatePreset
 	ViewTemplateFields
+	ViewNoteConflict
 )
 
 type Model struct {
@@ -49,8 +50,11 @@ type Model struct {
 	searchQuery string
 	filterTags  []int
 	libraryKind string
-	noteForm    bool
-	notePreview bool
+
+	noteForm     bool
+	notePreview  bool
+	noteSaving   bool
+	noteConflict *api.Snippet
 
 	detailSnippet    *api.Snippet
 	detailScroll     int
@@ -78,7 +82,10 @@ type Model struct {
 }
 
 type errMsg struct{ err error }
-type successMsg struct{ message string }
+type successMsg struct {
+	message  string
+	noteSave bool
+}
 type copyResultMsg struct {
 	message string
 	err     error
@@ -307,6 +314,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateList(msg)
 		case ViewDetail:
 			return m.updateDetail(msg)
+		case ViewNoteConflict:
+			return m.updateNoteConflict(msg)
 		case ViewCreate, ViewEdit:
 			if next, cmd, handled := m.updateTemplateDraftKey(msg); handled {
 				return next, cmd
@@ -416,13 +425,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case successMsg:
+		if !msg.noteSave && m.noteForm && (m.mode == ViewEdit || m.mode == ViewNoteConflict) {
+			return m, m.loadLibrary(m.currentPage)
+		}
 		m.err = nil
 		m.message = msg.message
 		m.notePreview = false
+		m.noteSaving = false
+		m.noteConflict = nil
 		m.editSnippet = nil
 		m.pendingOpen = nil
 		m.mode = ViewList
 		cmds = append(cmds, m.loadLibrary(m.currentPage))
+
+	case noteSaveFailedMsg:
+		if !m.noteSaving {
+			return m, nil
+		}
+		m.noteSaving = false
+		m.err = msg.err
+		if msg.latest != nil {
+			m.noteConflict = msg.latest
+			m.mode = ViewNoteConflict
+			m.detailScroll = 0
+		}
 
 	case copyResultMsg:
 		if msg.err != nil {
@@ -730,6 +756,7 @@ func (m *Model) initCreateForm() {
 
 func (m *Model) initEditForm(snippet *api.Snippet) {
 	m.notePreview = false
+	m.noteConflict = nil
 	m.noteForm = snippet.Kind == models.KindNote
 	m.editSnippet = snippet
 	m.editFileIdx = -1
@@ -759,15 +786,10 @@ func (m *Model) initEditForm(snippet *api.Snippet) {
 	m.inputs[1].SetSuggestions(m.formLanguages())
 	m.inputs[1].PromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("5")).Padding(0, 1) // Magenta
 
-	var tagStrs []string
-	for _, tag := range snippet.Tags {
-		tagStrs = append(tagStrs, tag.Name)
-	}
-
 	m.inputs[2] = textinput.New()
 	m.inputs[2].Prompt = "Tags:        "
 	m.inputs[2].Placeholder = "Tags (comma-separated, e.g., web, backend, auth)"
-	m.inputs[2].SetValue(strings.Join(tagStrs, ", "))
+	m.inputs[2].SetValue(snippetTags(snippet.Tags))
 	m.inputs[2].CharLimit = 200
 	m.inputs[2].ShowSuggestions = true
 	m.inputs[2].PromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Padding(0, 1) // Green
@@ -840,6 +862,9 @@ func (m *Model) initSettingsForm() {
 }
 
 func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.noteSaving {
+		return m, nil
+	}
 	var cmds []tea.Cmd
 
 	if m.notePreview {
@@ -868,6 +893,7 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = ViewList
 		m.err = nil
 		m.message = ""
+		m.noteConflict = nil
 		m.editSnippet = nil
 		return m, nil
 
@@ -1120,6 +1146,11 @@ func (m *Model) updateTagSuggestions() {
 func (m Model) submitForm() (tea.Model, tea.Cmd) {
 	m.err = nil
 	m.message = ""
+	if m.noteConflict != nil {
+		m.mode = ViewNoteConflict
+		m.detailScroll = 0
+		return m, nil
+	}
 
 	if len(m.inputs) < 2 {
 		return m, nil
@@ -1200,7 +1231,8 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 		}
 		if m.noteForm {
 			input.Revision = &item.Revision
-			return m, updateSnippet(m.client, item.ID, input)
+			m.noteSaving = true
+			return m, saveNote(m.client, item.ID, input)
 		}
 		if m.editFileIdx > 0 {
 			input.Content, input.Language = item.Content, item.Language
@@ -1294,6 +1326,10 @@ func (m Model) saveSettings() (tea.Model, tea.Cmd) {
 		m.err = fmt.Errorf("server URL and API key are required")
 		return m, nil
 	}
+	if err := api.ValidateServerURL(serverURL); err != nil {
+		m.err = err
+		return m, nil
+	}
 
 	m.config.ServerURL = serverURL
 	m.config.APIKey = apiKey
@@ -1353,6 +1389,9 @@ func (m Model) View() string {
 	case ViewList:
 		s.WriteString(m.viewList())
 	case ViewDetail:
+		s.WriteString(m.viewDetail())
+	case ViewNoteConflict:
+		m.detailSnippet = m.noteConflict
 		s.WriteString(m.viewDetail())
 	case ViewTemplatePicker, ViewTemplatePreset, ViewTemplateFields:
 		s.WriteString(m.viewTemplates())
@@ -1446,6 +1485,8 @@ func (m Model) viewDetail() string {
 	titlePrefix := "Snippy "
 	if m.notePreview {
 		titlePrefix = "Preview: "
+	} else if m.mode == ViewNoteConflict {
+		titlePrefix = "Latest saved note - "
 	}
 	s.WriteString(titleStyle.Render(titlePrefix + terminalText(m.detailSnippet.Title) + favorite))
 	s.WriteString("\n")
@@ -1474,6 +1515,8 @@ func (m Model) viewDetail() string {
 
 	if m.detailSnippet.IsPublic {
 		metadata = append(metadata, dimmedStyle.Render("Public"))
+	} else if m.mode == ViewNoteConflict {
+		metadata = append(metadata, dimmedStyle.Render("Private"))
 	}
 
 	if len(metadata) > 0 {
@@ -1554,8 +1597,13 @@ func (m Model) viewDetail() string {
 	s.WriteString("\n\n")
 
 	helpText := "↑/k up • ↓/j down • esc back • e edit • c copy • q quit"
-	if m.notePreview {
+	if m.mode == ViewNoteConflict {
+		helpText = "up/down scroll \u2022 enter use reviewed revision \u2022 esc return to draft"
+	} else if m.notePreview {
 		helpText = "↑/k up • ↓/j down • F2/esc back to writing • ctrl+s save"
+		if m.noteConflict != nil {
+			helpText = strings.Replace(helpText, "ctrl+s save", "ctrl+s review latest", 1)
+		}
 	} else if !isNote && len(m.detailSnippet.Files) > 1 {
 		helpText = "←/h prev file • →/l next file • " + helpText
 	}
@@ -1674,6 +1722,10 @@ func (m Model) viewEditForm() string {
 
 	formContent.WriteString(m.textarea.View())
 	formContent.WriteString("\n\n")
+	if m.noteSaving {
+		formContent.WriteString(dimmedStyle.Render("Saving note..."))
+		formContent.WriteString("\n")
+	}
 	formContent.WriteString(m.formHelp())
 
 	s.WriteString(borderStyle.Render(formContent.String()))
@@ -1822,6 +1874,9 @@ func (m *Model) initNoteFields() {
 
 func (m Model) formHelp() string {
 	text := "tab next field • ctrl+e open external editor • ctrl+s save • esc cancel"
+	if m.noteConflict != nil {
+		text = strings.Replace(text, "ctrl+s save", "ctrl+s review latest", 1)
+	}
 	if m.noteForm && strings.EqualFold(strings.TrimSpace(m.inputs[1].Value()), "markdown") {
 		text = "F2 preview • " + text
 	}

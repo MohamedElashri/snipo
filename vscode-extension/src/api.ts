@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as vscode from 'vscode';
 import { SnipoClient, Snippet, SnippetWrite, Tag, Folder, TemplateDraft } from '@snipo/api-client';
 
@@ -77,13 +78,36 @@ export type PickerSnippet = Snippet & { is_summary?: boolean; preview?: string; 
 
 const searchPageSize = 20;
 
+export class NoteConflictError extends Error {}
+
+function buildCacheScope(apiUrl: string, apiToken?: string): string {
+    const normalizedUrl = (apiUrl || '').replace(/\/+$/, '');
+    const tokenDigest = apiToken
+        ? createHash('sha256').update(apiToken).digest('hex').slice(0, 16)
+        : '';
+    return JSON.stringify([normalizedUrl, tokenDigest]);
+}
+
+function isCacheKey(key: string): boolean {
+    return key.startsWith('["snipo-cache",');
+}
+
 export class SnipoAPI {
     private client: SnipoClient;
     private context?: vscode.ExtensionContext;
-    private cacheScope = '';
+    private cacheScope: string | null = null;
 
     private cacheKey(key: string): string {
-        return JSON.stringify(['snipo-cache', this.cacheScope, key]);
+        return JSON.stringify(['snipo-cache', this.cacheScope ?? '', key]);
+    }
+
+    async clearCache(): Promise<void> {
+        if (!this.context || typeof this.context.globalState.keys !== 'function') return;
+        for (const key of [...this.context.globalState.keys()]) {
+            if (isCacheKey(key)) {
+                await this.context.globalState.update(key, undefined);
+            }
+        }
     }
 
     constructor() {
@@ -115,9 +139,15 @@ export class SnipoAPI {
             apiToken = await this.context.secrets.get('snipo.apiToken');
         }
 
-        this.cacheScope = (apiUrl || '').replace(/\/+$/, '');
+        const previousScope = this.cacheScope;
+        const nextScope = buildCacheScope(apiUrl, apiToken);
+        this.cacheScope = nextScope;
         this.client.updateBaseURL(apiUrl || '');
         this.client.updateToken(apiToken);
+
+        if (previousScope !== null && previousScope !== nextScope) {
+            await this.clearCache();
+        }
     }
 
     async isConfigured(): Promise<boolean> {
@@ -309,6 +339,17 @@ export class SnipoAPI {
             vscode.window.showInformationMessage(snippet.kind === 'note' ? 'Note saved to Snipo.' : 'Snippet updated successfully!');
             return snippet;
         } catch (error: any) {
+            const { status, data: response } = error.response ?? {};
+            const details = response?.error?.details;
+            if (data.kind === 'note') {
+                if (status === 409 && response?.error?.code === 'NOTE_CONFLICT') throw new NoteConflictError();
+                const converted = status === 400 && response?.error?.code === 'VALIDATION_ERROR' &&
+                    Array.isArray(details) && details.some(detail => detail?.field === 'kind');
+                if (status === 404 || converted) {
+                    vscode.window.showWarningMessage('This note is no longer available as a note. Your draft is still open.');
+                    return null;
+                }
+            }
             console.error('Error updating snippet', error);
             if (error.response?.status === 401) {
                 vscode.window.showErrorMessage('Snipo API Token is invalid. Please update it in settings.');
