@@ -77,3 +77,41 @@ func TestCreateSendsHTMLContentWithoutHTMLEscaping(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestValidateServerURL(t *testing.T) {
+	valid := []string{
+		"https://snipo.example.com",
+		"https://snipo.example.com/subpath",
+		"http://localhost:8080",
+		"HTTP://127.0.0.1:8080",
+	}
+	for _, raw := range valid {
+		if err := ValidateServerURL(raw); err != nil {
+			t.Errorf("ValidateServerURL(%q) unexpected error: %v", raw, err)
+		}
+	}
+
+	invalid := []string{
+		"",
+		"not-a-url",
+		"ftp://snipo.example.com",
+		"file:///etc/passwd",
+		"javascript:alert(1)",
+		"https://user:pass@snipo.example.com",
+		"http://token@snipo.example.com",
+		"https://@snipo.example.com",
+		"https://",
+	}
+	for _, raw := range invalid {
+		if err := ValidateServerURL(raw); err == nil {
+			t.Errorf("ValidateServerURL(%q) expected error, got nil", raw)
+		}
+	}
+
+	if _, err := NewClient("https://user:pass@snipo.example.com", "test-token").Health(); err == nil {
+		t.Fatal("expected doRequest to reject URL with embedded credentials")
+	}
+	if _, err := NewClient("file:///etc/passwd", "test-token").Health(); err == nil {
+		t.Fatal("expected doRequest to reject non-http(s) URL")
+	}
+}
