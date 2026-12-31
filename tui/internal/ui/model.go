@@ -1326,6 +1326,10 @@ func (m Model) saveSettings() (tea.Model, tea.Cmd) {
 		m.err = fmt.Errorf("server URL and API key are required")
 		return m, nil
 	}
+	if err := api.ValidateServerURL(serverURL); err != nil {
+		m.err = err
+		return m, nil
+	}
 
 	m.config.ServerURL = serverURL
 	m.config.APIKey = apiKey

@@ -35,7 +35,26 @@ func NewClient(baseURL, apiKey string) *Client {
 	}
 }
 
+// ValidateServerURL ensures rawURL uses http or https with a host and no embedded credentials.
+func ValidateServerURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" {
+		return fmt.Errorf("invalid server URL: expected http:// or https:// URL")
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return fmt.Errorf("invalid server URL scheme %q: only http and https are allowed", parsed.Scheme)
+	}
+	if parsed.User != nil {
+		return fmt.Errorf("server URL must not include embedded credentials")
+	}
+	return nil
+}
+
 func (c *Client) doRequest(method, path string, body interface{}, result interface{}) error {
+	if err := ValidateServerURL(c.baseURL); err != nil {
+		return err
+	}
 	var reqBody io.Reader
 	if body != nil {
 		var buffer bytes.Buffer
