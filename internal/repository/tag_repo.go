@@ -11,11 +11,11 @@ import (
 
 // TagRepository handles tag database operations
 type TagRepository struct {
-	db *sql.DB
+	db DBTX
 }
 
 // NewTagRepository creates a new tag repository
-func NewTagRepository(db *sql.DB) *TagRepository {
+func NewTagRepository(db DBTX) *TagRepository {
 	return &TagRepository{db: db}
 }
 
@@ -203,7 +203,7 @@ func (r *TagRepository) GetSnippetTags(ctx context.Context, snippetID string) ([
 
 // SetSnippetTags sets the tags for a snippet (replaces existing)
 func (r *TagRepository) SetSnippetTags(ctx context.Context, snippetID string, tagNames []string) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
@@ -219,7 +219,7 @@ func (r *TagRepository) SetSnippetTags(ctx context.Context, snippetID string, ta
 	return nil
 }
 
-func setSnippetTag(ctx context.Context, tx *sql.Tx, snippetID string, tagNames []string) error {
+func setSnippetTag(ctx context.Context, tx DBTX, snippetID string, tagNames []string) error {
 	// Remove existing tags
 	_, err := tx.ExecContext(ctx, `DELETE FROM snippet_tags WHERE snippet_id = ?`, snippetID)
 	if err != nil {

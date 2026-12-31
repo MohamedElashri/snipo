@@ -11,11 +11,11 @@ import (
 
 // HistoryRepository handles snippet history database operations
 type HistoryRepository struct {
-	db *sql.DB
+	db DBTX
 }
 
 // NewHistoryRepository creates a new history repository
-func NewHistoryRepository(db *sql.DB) *HistoryRepository {
+func NewHistoryRepository(db DBTX) *HistoryRepository {
 	return &HistoryRepository{db: db}
 }
 

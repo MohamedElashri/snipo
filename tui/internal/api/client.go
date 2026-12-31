@@ -70,7 +70,10 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 	if resp.StatusCode >= 400 {
 		var errResp ErrorResponse
 		if err := json.Unmarshal(respBody, &errResp); err != nil {
-			return fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(respBody))
+			return &RequestError{
+				StatusCode: resp.StatusCode,
+				message:    fmt.Sprintf("API error (status %d): %s", resp.StatusCode, string(respBody)),
+			}
 		}
 		errMsg := errResp.Error.Message
 		if errResp.Error.Details != nil {
@@ -86,7 +89,12 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 				errMsg = fmt.Sprintf("%s: %v", errMsg, errResp.Error.Details)
 			}
 		}
-		return fmt.Errorf("API error: %s", errMsg)
+		return &RequestError{
+			StatusCode: resp.StatusCode,
+			Code:       errResp.Error.Code,
+			details:    errResp.Error.Details,
+			message:    "API error: " + errMsg,
+		}
 	}
 
 	if result != nil && len(respBody) > 0 {
@@ -167,7 +175,7 @@ func (c *Client) ListSnippets(page, limit int, query string, tagIDs, folderIDs [
 
 func (c *Client) GetSnippet(id string) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("GET", fmt.Sprintf("/api/v1/snippets/%s", id), nil, &response); err != nil {
+	if err := c.doRequest("GET", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), nil, &response); err != nil {
 		return nil, err
 	}
 
@@ -205,7 +213,7 @@ func (c *Client) CreateSnippet(input SnippetInput) (*Snippet, error) {
 
 func (c *Client) UpdateSnippet(id string, input SnippetInput) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("PUT", fmt.Sprintf("/api/v1/snippets/%s", id), input, &response); err != nil {
+	if err := c.doRequest("PUT", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), input, &response); err != nil {
 		return nil, err
 	}
 
@@ -223,12 +231,12 @@ func (c *Client) UpdateSnippet(id string, input SnippetInput) (*Snippet, error) 
 }
 
 func (c *Client) DeleteSnippet(id string) error {
-	return c.doRequest("DELETE", fmt.Sprintf("/api/v1/snippets/%s", id), nil, nil)
+	return c.doRequest("DELETE", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), nil, nil)
 }
 
 func (c *Client) ToggleFavorite(id string) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("POST", fmt.Sprintf("/api/v1/snippets/%s/favorite", id), nil, &response); err != nil {
+	if err := c.doRequest("POST", fmt.Sprintf("/api/v1/snippets/%s/favorite", url.PathEscape(id)), nil, &response); err != nil {
 		return nil, err
 	}
 

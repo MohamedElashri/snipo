@@ -67,7 +67,11 @@ func (r *SnippetRepository) ListNoteTargets(ctx context.Context, query string, p
 // AppendNote appends to one body and returns the previous state for history.
 // A completed retry returns no history snapshot.
 func (r *SnippetRepository) AppendNote(ctx context.Context, id string, input models.NoteAppendInput) (*models.Snippet, error) {
-	conn, err := r.db.Conn(ctx)
+	pool, ok := r.db.(*sql.DB)
+	if !ok {
+		return nil, errors.New("appending a note requires its own transaction")
+	}
+	conn, err := pool.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
