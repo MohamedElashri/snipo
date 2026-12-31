@@ -191,11 +191,11 @@ func TestSecurityHeaders_Web(t *testing.T) {
 		}
 	}
 	scriptSrc := directives["script-src"]
-	if scriptSrc != "'self' 'unsafe-eval'" {
-		t.Errorf("expected script-src %q, got %q", "'self' 'unsafe-eval'", scriptSrc)
+	if scriptSrc != "'self'" {
+		t.Errorf("expected script-src %q, got %q", "'self'", scriptSrc)
 	}
-	if strings.Contains(scriptSrc, "'unsafe-inline'") || strings.Contains(scriptSrc, "blob:") {
-		t.Errorf("script-src must not allow unsafe-inline or blob:, got %q", scriptSrc)
+	if strings.Contains(scriptSrc, "'unsafe-inline'") || strings.Contains(scriptSrc, "'unsafe-eval'") || strings.Contains(scriptSrc, "blob:") {
+		t.Errorf("script-src must not allow unsafe-inline, unsafe-eval, or blob:, got %q", scriptSrc)
 	}
 	if directives["worker-src"] != "'self' blob:" {
 		t.Errorf("expected worker-src %q, got %q", "'self' blob:", directives["worker-src"])

@@ -1,7 +1,7 @@
 {{define "templates"}}
 <dialog class="template-dialog" x-ref="templateDialog" aria-labelledby="template-heading" @cancel="closeTemplateDialog($event)">
     <header class="template-bar">
-        <h2 id="template-heading" x-text="({ list: templateMode === 'picker' ? 'From template' : 'Templates', edit: templateRecord ? templateRecord.definition.name : 'New template', use: templateRecord?.definition.name || 'Use template', test: 'Test template', 'test-preview': 'Rendered preview', history: 'Template history', starters: 'Starter templates', purge: 'Delete template', 'import-preview': 'Import template' })[templateView]"></h2>
+        <h2 id="template-heading" x-text="templateDialogTitle()"></h2>
         <button type="button" class="btn-action" aria-label="Close templates" :disabled="templateBusy" @click="closeTemplateDialog()">Close</button>
     </header>
     <p class="template-error" x-ref="templateError" role="alert" x-show="templateError" x-text="templateError"></p>
@@ -22,7 +22,7 @@
         <div class="template-actions" x-show="templateMode === 'manage'">
             <button type="button" class="btn-action primary" @click="editTemplateDefinition()">New template</button>
             <button type="button" class="btn-action" @click="openTemplateStarters()" :disabled="templateBusy">Starter templates</button>
-            <button type="button" class="btn-action" @click="$refs.templateImport.value = ''; $refs.templateImport.click()" :disabled="templateBusy">Import…</button>
+            <button type="button" class="btn-action" @click="openTemplateImportPicker($refs.templateImport)" :disabled="templateBusy">Import…</button>
             <input type="file" accept=".json,application/json" x-ref="templateImport" @change="previewTemplateImport($event)" hidden>
         </div>
         <p role="status" x-show="templateLoading">Loading templates…</p>
@@ -49,18 +49,18 @@
         <section>
             <div class="template-actions">
                 <button type="button" class="btn-action" @click="openTemplateLibrary()">Library</button>
-                <button type="button" class="btn-action" x-show="templateRecord?.state === 'active'" :disabled="templateBusy" @click="templateAction(() => prepareTemplateUse())">Use saved template</button>
+                <button type="button" class="btn-action" x-show="(templateRecord && templateRecord.state) === 'active'" :disabled="templateBusy" @click="runTemplatePrepareUse()">Use saved template</button>
                 <button type="button" class="btn-action" x-show="templateRecord" @click="openTemplateHistory()" :disabled="templateBusy">History</button>
                 <button type="button" class="btn-action" x-show="templateRecord" @click="downloadTemplate()" :disabled="templateBusy">Export</button>
-                <button type="button" class="btn-action" x-show="templateRecord?.state !== 'trash' && templateRecord" @click="updateTemplateStatus({ favorite: !templateRecord.favorite })" x-text="templateRecord?.favorite ? 'Remove favorite' : 'Favorite'"></button>
+                <button type="button" class="btn-action" x-show="(templateRecord && templateRecord.state) !== 'trash' && templateRecord" @click="updateTemplateStatus({ favorite: !templateRecord.favorite })" x-text="(templateRecord && templateRecord.favorite) ? 'Remove favorite' : 'Favorite'"></button>
             </div>
-            <template x-if="templateRecord?.state === 'trash'">
+            <template x-if="(templateRecord && templateRecord.state) === 'trash'">
                 <div class="template-actions">
                     <button type="button" class="btn-action primary" @click="updateTemplateStatus({ state: 'active' })" :disabled="templateBusy">Restore template</button>
                     <button type="button" class="btn-action danger" @click="templateDialog('purge')" :disabled="templateBusy">Delete permanently…</button>
                 </div>
             </template>
-            <fieldset :disabled="templateRecord?.state === 'trash' || templateBusy">
+            <fieldset :disabled="(templateRecord && templateRecord.state) === 'trash' || templateBusy">
                 <div class="template-grid">
                     <label>Template name <input type="text" x-model="templateForm.name" maxlength="200"></label>
                     <label>Purpose <input type="text" x-model="templateForm.purpose"></label>
@@ -111,8 +111,8 @@
                                 </select>
                             </label>
                             <label>Help text <input type="text" x-model="field.help"></label>
-                            <label>Default value <textarea rows="1" :value="field.default ?? ''" @input="field.default = $event.target.value || null"></textarea></label>
-                            <label x-show="field.type === 'choice'">Choices, one per line <textarea rows="2" :value="(field.choices || []).join('\n')" @change="field.choices = $event.target.value.split('\n').map(value => value.trim()).filter(Boolean)"></textarea></label>
+                            <label>Default value <textarea rows="1" :value="field.default || ''" @input="field.default = $event.target.value || null"></textarea></label>
+                            <label x-show="field.type === 'choice'">Choices, one per line <textarea rows="2" :value="(field.choices || []).join('\n')" @change="setFieldChoicesFromText(field, $event.target.value)"></textarea></label>
                             <label>Browser capture source
                                 <select x-model="field.source">
                                     <option value="">None</option><option value="selection">Selected text</option>
@@ -138,7 +138,7 @@
                         <label>Preset name <input type="text" x-model="preset.name"></label>
                         <div class="template-grid">
                             <template x-for="(field, position) in templateForm.fields" :key="position">
-                                <label><span x-text="field.label || field.key || 'Unnamed field'"></span><textarea rows="1" :value="Object.hasOwn(preset.values, field.key) ? preset.values[field.key] : ''" @input="setTemplatePresetValue(preset, field.key, $event.target.value)"></textarea></label>
+                                <label><span x-text="field.label || field.key || 'Unnamed field'"></span><textarea rows="1" :value="templatePresetValue(preset, field.key)" @input="setTemplatePresetValue(preset, field.key, $event.target.value)"></textarea></label>
                             </template>
                         </div>
                         <button type="button" class="btn-action" @click="templateForm.presets.splice(index, 1)">Remove preset</button>
@@ -149,8 +149,8 @@
                 <div class="template-actions template-footer">
                     <button type="button" class="btn-action primary" @click="saveTemplateDefinition()">Save template</button>
                     <button type="button" class="btn-action" @click="prepareTemplateUse(true)">Test template</button>
-                    <button type="button" class="btn-action" x-show="templateRecord?.state === 'active'" @click="updateTemplateStatus({ state: 'archived' })">Archive</button>
-                    <button type="button" class="btn-action" x-show="templateRecord?.state === 'archived'" @click="updateTemplateStatus({ state: 'active' })">Unarchive</button>
+                    <button type="button" class="btn-action" x-show="(templateRecord && templateRecord.state) === 'active'" @click="updateTemplateStatus({ state: 'archived' })">Archive</button>
+                    <button type="button" class="btn-action" x-show="(templateRecord && templateRecord.state) === 'archived'" @click="updateTemplateStatus({ state: 'active' })">Unarchive</button>
                     <button type="button" class="btn-action" x-show="templateRecord" @click="updateTemplateStatus({ state: 'trash' })">Move to Trash</button>
                 </div>
             </fieldset>
@@ -158,32 +158,31 @@
     </template>
 
     <template x-if="(templateView === 'use' && templateRecord) || (templateView === 'test' && templateForm)">
-        <form @submit.prevent="templateAction(() => renderTemplate(templateView === 'test'))"
-            x-data="{ get def() { return templateView === 'test' ? templateForm : templateRecord?.definition; } }">
-            <p x-show="def?.purpose" x-text="def?.purpose"></p>
+        <form @submit.prevent="runTemplateSubmit()">
+            <p x-show="templateActiveDef() && templateActiveDef().purpose" x-text="templateActiveDef() ? templateActiveDef().purpose : ''"></p>
             <fieldset :disabled="templateBusy">
-                <label x-show="def?.presets?.length">Preset
-                    <select x-model="templatePresetIndex" @change="applyTemplatePreset(def)">
+                <label x-show="templateActivePresets().length > 0">Preset
+                    <select x-model="templatePresetIndex" @change="applyTemplatePreset(templateActiveDef())">
                         <option value="">Template defaults</option>
-                        <template x-for="(preset, index) in def?.presets || []" :key="index"><option :value="index" x-text="preset.name"></option></template>
+                        <template x-for="(preset, index) in templateActivePresets()" :key="index"><option :value="index" x-text="preset.name"></option></template>
                     </select>
                 </label>
                 <div class="template-grid">
-                    <template x-for="field in def?.fields || []" :key="field.key">
+                    <template x-for="field in templateActiveFields()" :key="field.key">
                         <label class="template-value">
                             <span x-text="field.label + (field.required ? ' *' : '')"></span>
                             <small x-show="field.help" x-text="field.help"></small>
                             <template x-if="field.type === 'multiline'">
-                                <textarea data-template-field x-model="templateValues[field.key]" :required="Boolean(field.required)" rows="4"></textarea>
+                                <textarea data-template-field x-model="templateValues[field.key]" :required="!!field.required" rows="4"></textarea>
                             </template>
                             <template x-if="field.type === 'choice' || field.type === 'toggle'">
-                                <select data-template-field x-model="templateValues[field.key]" :required="Boolean(field.required)">
+                                <select data-template-field x-model="templateValues[field.key]" :required="!!field.required">
                                     <option value="">Choose…</option>
-                                    <template x-for="choice in field.type === 'toggle' ? ['true', 'false'] : field.choices" :key="choice"><option :value="choice" x-text="choice"></option></template>
+                                    <template x-for="choice in templateChoiceOptions(field)" :key="choice"><option :value="choice" x-text="choice"></option></template>
                                 </select>
                             </template>
-                            <template x-if="!['multiline', 'choice', 'toggle'].includes(field.type)">
-                                <input data-template-field :type="field.type === 'date' ? 'date' : 'text'" :inputmode="field.type === 'number' ? 'decimal' : null" x-model="templateValues[field.key]" :required="Boolean(field.required)">
+                            <template x-if="isTemplateTextField(field)">
+                                <input data-template-field :type="field.type === 'date' ? 'date' : 'text'" :inputmode="field.type === 'number' ? 'decimal' : null" x-model="templateValues[field.key]" :required="!!field.required">
                             </template>
                         </label>
                     </template>
@@ -205,7 +204,7 @@
                 <details>
                     <summary x-text="file.filename"></summary>
                     <template x-if="templateView === 'test-preview' && file.language === 'markdown'">
-                        <div class="template-markdown" x-html="renderMarkdown(file.content)"></div>
+                        <div class="template-markdown" x-safe-html="renderMarkdown(file.content)"></div>
                     </template>
                     <pre class="template-code" x-show="templateView === 'import-preview' || file.language !== 'markdown'" x-text="file.content"></pre>
                 </details>
@@ -215,7 +214,7 @@
                 <button type="button" class="btn-action primary" @click="templateDialog('edit')">Back to editor</button>
             </div>
             <div x-show="templateView === 'import-preview'">
-                <p x-show="templateConflict" x-text="'This export matches ' + (templateConflict?.definition.name || '') + ' in your library.'"></p>
+                <p x-show="templateConflict" x-text="'This export matches ' + templateConflictName() + ' in your library.'"></p>
                 <div class="template-actions">
                     <button type="button" class="btn-action" @click="openTemplateLibrary()">Cancel</button>
                     <button type="button" class="btn-action primary" @click="importTemplate('copy')" :disabled="templateBusy" x-text="templateConflict ? 'Keep both' : 'Import'"></button>
@@ -229,8 +228,8 @@
         <ul class="template-list">
             <template x-for="item in templateHistory" :key="item.revision">
                 <li class="template-card template-bar">
-                    <span x-text="'Revision ' + item.revision + ' · ' + new Date(item.created_at).toLocaleString()"></span>
-                    <button type="button" class="btn-action" :disabled="templateBusy || item.revision === templateRecord?.revision || templateRecord?.state === 'trash'"
+                    <span x-text="'Revision ' + item.revision + ' · ' + formatRevisionDate(item.created_at)"></span>
+                    <button type="button" class="btn-action" :disabled="templateBusy || item.revision === (templateRecord && templateRecord.revision) || (templateRecord && templateRecord.state) === 'trash'"
                         @click="restoreTemplateRevision(item.revision)">Restore as new revision</button>
                 </li>
             </template>
@@ -242,7 +241,7 @@
         <ul class="template-list">
             <template x-for="starter in templateStarters" :key="starter.name">
                 <li><button type="button" class="template-result" @click="editTemplateDefinition(starter)">
-                    <strong x-text="starter.name"></strong><span x-text="starter.purpose"></span><small x-text="starter.files.map(file => file.filename).join(', ')"></small>
+                    <strong x-text="starter.name"></strong><span x-text="starter.purpose"></span><small x-text="templateStarterFiles(starter)"></small>
                 </button></li>
             </template>
         </ul>
@@ -250,7 +249,7 @@
     </section>
 
     <section x-show="templateView === 'purge'">
-        <p x-text="'Permanently delete ' + (templateRecord?.definition.name || '') + ' and its history?'"></p>
+        <p x-text="'Permanently delete ' + templateRecordName() + ' and its history?'"></p>
         <div class="template-actions">
             <button type="button" class="btn-action" @click="templateDialog('edit')">Cancel</button>
             <button type="button" class="btn-action danger" @click="purgeTemplate()" :disabled="templateBusy">Delete permanently</button>

@@ -521,6 +521,278 @@ export function initSnippetsApp(Alpine) {
       }
     },
 
+    // CSP-safe helpers (avoid arrow functions, optional chaining, globals, and statements in templates)
+    isDemoMode() {
+      return Boolean(window.SNIPO_CONFIG && window.SNIPO_CONFIG.demoMode);
+    },
+    isCompactViewport() {
+      return Boolean(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+    },
+    toNumber(value) {
+      return Number(value);
+    },
+    objectKeyCount(obj) {
+      return obj ? Object.keys(obj).length : 0;
+    },
+    restoreCounts() {
+      return (this.restoreResult && this.restoreResult.counts) || {};
+    },
+    restoreErrors() {
+      return (this.restoreResult && this.restoreResult.errors) || [];
+    },
+    paginationEnd() {
+      return Math.min(this.pagination.page * this.pagination.limit, this.pagination.total);
+    },
+    hasAvailableTagSuggestions() {
+      return this.tags.some(t => !this.editingSnippet.tags.includes(t.name));
+    },
+    availableTagSuggestions() {
+      return this.tags.filter(t => !this.editingSnippet.tags.includes(t.name)).slice(0, 12);
+    },
+    activeFolderName() {
+      const folder = this.flattenedFolders.find(f => f.id == this.editingSnippet.folder_id);
+      return folder ? folder.name : '';
+    },
+    activeFileLanguage() {
+      return (this.activeFile && this.activeFile.language) || this.editingSnippet.language;
+    },
+    snippetPrimaryLanguage(snippet) {
+      return (snippet && snippet.files && snippet.files[0] && snippet.files[0].language) || (snippet && snippet.language) || 'plaintext';
+    },
+    activeFileContent() {
+      return this.activeFile ? (this.activeFile.content ?? this.editingSnippet.content) : this.editingSnippet.content;
+    },
+    activeFileFilename() {
+      return (this.activeFile && this.activeFile.filename) || '';
+    },
+    renderActiveMarkdown() {
+      return this.isNote ? '' : this.renderMarkdown(this.activeFileContent());
+    },
+    highlightActiveCode() {
+      return this.highlightCode(this.activeFileContent() || '', this.activeFileLanguage());
+    },
+    renderActiveNoteMarkdown() {
+      return this.isNote && this.editingSnippet.language === 'markdown' && (!this.isEditing || this.noteMode === 'preview')
+        ? this.renderMarkdown(this.editingSnippet.content)
+        : '';
+    },
+    hasEditingContent() {
+      return Boolean(this.editingSnippet && this.editingSnippet.content && this.editingSnippet.content.trim());
+    },
+    watchSnippetTitleResize(el) {
+      this.$watch('isEditing', v => {
+        if (v) this.$nextTick(() => this.autoResizeTextarea(el));
+      });
+    },
+    watchRenameResize(el) {
+      this.$watch('isRenaming', val => {
+        if (val) this.$nextTick(() => this.autoResizeInput(el));
+      });
+    },
+    selectSnippetFile(index) {
+      this.selectFile(index);
+      this.$nextTick(() => this.highlightAll());
+    },
+    startFilenameRename(refs) {
+      this.isRenaming = true;
+      this.$nextTick(() => refs.filenameInput.focus());
+    },
+    focusWhenTokenPasswordOpen(el) {
+      this.$nextTick(() => {
+        if (this.tokenPasswordAction !== null) el.focus();
+      });
+    },
+    focusWhenDisableLoginOpen(el) {
+      this.$nextTick(() => {
+        if (this.showDisableLoginPassword) el.focus();
+      });
+    },
+    handleExpirationSelectChange(el, state) {
+      if (el.value === '__custom__') {
+        state.showCustom = true;
+        el.value = '';
+      } else {
+        state.showCustom = false;
+        this.scheduleAutoSave();
+      }
+    },
+    syncDetailsCollapsed(state) {
+      if (this.isEditing && !this.isNote) state.collapsed = this.isCompactViewport();
+    },
+    syncNoteMoreMenu(el) {
+      if (this.isEditing || !this.showEditor || !this.isNote || !this.editingSnippet.id) el.open = false;
+    },
+    closeNoteMoreOnAction(event, el) {
+      if (event.target.closest('button')) el.closest('details').open = false;
+    },
+    tokenPasswordIconStyle() {
+      const rgb = this.tokenPasswordAction === 'delete' ? '--snipo-danger-rgb' : '--snipo-primary-rgb';
+      return 'width: 40px; height: 40px; border-radius: 50%; background: rgba(var(' + rgb + '), 0.1); display: flex; align-items: center; justify-content: center;';
+    },
+    gistSyncProgressStyle() {
+      const pct = this.gistSyncProgress.total > 0 ? (this.gistSyncProgress.current / this.gistSyncProgress.total * 100) : 0;
+      return 'width: ' + pct + '%';
+    },
+    templateActiveDef() {
+      return this.templateView === 'test' ? this.templateForm : (this.templateRecord && this.templateRecord.definition);
+    },
+    templateActivePresets() {
+      const def = this.templateActiveDef();
+      return (def && def.presets) || [];
+    },
+    templateActiveFields() {
+      const def = this.templateActiveDef();
+      return (def && def.fields) || [];
+    },
+    templatePresetValue(preset, key) {
+      return preset && preset.values && Object.hasOwn(preset.values, key) ? preset.values[key] : '';
+    },
+    setFieldChoicesFromText(field, text) {
+      field.choices = String(text || '').split('\n').map(v => v.trim()).filter(Boolean);
+    },
+    runTemplatePrepareUse() {
+      this.templateAction(() => this.prepareTemplateUse());
+    },
+    runTemplateSubmit() {
+      this.templateAction(() => this.renderTemplate(this.templateView === 'test'));
+    },
+    templateChoiceOptions(field) {
+      return field.type === 'toggle' ? ['true', 'false'] : (field.choices || []);
+    },
+    isTemplateTextField(field) {
+      return !['multiline', 'choice', 'toggle'].includes(field.type);
+    },
+    formatRevisionDate(value) {
+      return new Date(value).toLocaleString();
+    },
+    templateStarterFiles(starter) {
+      return (starter && starter.files ? starter.files : []).map(f => f.filename).join(', ');
+    },
+    templateConflictName() {
+      return (this.templateConflict && this.templateConflict.definition && this.templateConflict.definition.name) || '';
+    },
+    templateRecordName() {
+      return (this.templateRecord && this.templateRecord.definition && this.templateRecord.definition.name) || '';
+    },
+    templateDialogTitle() {
+      const titles = {
+        list: this.templateMode === 'picker' ? 'From template' : 'Templates',
+        edit: this.templateRecord ? this.templateRecord.definition.name : 'New template',
+        use: this.templateRecordName() || 'Use template',
+        test: 'Test template',
+        'test-preview': 'Rendered preview',
+        history: 'Template history',
+        starters: 'Starter templates',
+        purge: 'Delete template',
+        'import-preview': 'Import template'
+      };
+      return titles[this.templateView] || '';
+    },
+    draftNoteTitle(draft) {
+      if (!draft || !draft.snippet) return 'Untitled note';
+      if (draft.snippet.title) return draft.snippet.title;
+      const trimmed = draft.snippet.content ? draft.snippet.content.trim() : '';
+      return trimmed ? trimmed.split('\n')[0].slice(0, 80) : 'Untitled note';
+    },
+    snippetTagsJoined() {
+      return (this.editingSnippet && this.editingSnippet.tags) ? this.editingSnippet.tags.join(', ') : '';
+    },
+    snippetFileCount(snippet) {
+      return (snippet && snippet.files) ? snippet.files.length : 0;
+    },
+    closeDetailsElement(el) {
+      const details = el && el.closest ? el.closest('details') : null;
+      if (details) details.open = false;
+    },
+    handleSnippetTitleInput(target) {
+      this.scheduleAutoSave();
+      this.autoResizeTextarea(target);
+    },
+    saveTemplateFromEditorMenu(el) {
+      this.closeDetailsElement(el);
+      this.saveSnippetAsTemplate();
+    },
+    useTemplateAgainFromMenu(el) {
+      this.closeDetailsElement(el);
+      if (this.editingSnippet && this.editingSnippet.template_origin) {
+        this.useTemplateAgain(this.editingSnippet.template_origin.id);
+      }
+    },
+    convertItemFromMenu(el) {
+      this.closeDetailsElement(el);
+      this.convertItem();
+    },
+    setFolderOverviewFromMenu(el) {
+      this.closeDetailsElement(el);
+      this.setFolderOverview(this.editingSnippet.folder_id, this.editingSnippet.id);
+    },
+    handleFilenameInput(target) {
+      this.updateActiveFilename(target.value);
+      this.autoResizeInput(target);
+    },
+    finishFilenameRename() {
+      this.validateFilename();
+      this.isRenaming = false;
+    },
+    cancelFilenameRename(target) {
+      this.isRenaming = false;
+      target.value = (this.activeFile && this.activeFile.filename) || '';
+    },
+    saveCustomExpiration(state) {
+      state.showCustom = false;
+      this.scheduleAutoSave();
+    },
+    clearCustomExpiration(state) {
+      this.editingSnippet.expires_at = '';
+      state.showCustom = false;
+      this.scheduleAutoSave();
+    },
+    submitTagInput(target) {
+      this.addTag(target.value);
+      target.value = '';
+    },
+    selectSortAndClose(sortBy, state) {
+      this.setSortBy(sortBy);
+      state.open = false;
+    },
+    restoreDraftFromMenu(el, snippet) {
+      this.closeDetailsElement(el);
+      this.restoreDraftSnippet(snippet);
+    },
+    handleNoteLanguageChange() {
+      this.setNoteMode('write', { focus: false });
+      this.scheduleAutoSave();
+    },
+    handleNoteExpirationChange(value) {
+      this.editingSnippet.expires_at = value;
+      this.scheduleAutoSave();
+    },
+    updateMarkdownFontSettings() {
+      this.updateSettings();
+      this.applyMarkdownFontSize();
+    },
+    updateEditorSettingsNow() {
+      this.updateSettings();
+      this.applyEditorSettings();
+    },
+    copyFileAndClose(snippet, file, state) {
+      this.copyFileFromCard(snippet, file);
+      state.open = false;
+    },
+    openTemplateImportPicker(input) {
+      if (!input) return;
+      input.value = '';
+      input.click();
+    },
+    templateRecordState() {
+      return this.templateRecord && this.templateRecord.state;
+    },
+    templateRecordRevision() {
+      return this.templateRecord && this.templateRecord.revision;
+    },
+    templateOriginName() {
+      return (this.editingSnippet && this.editingSnippet.template_origin && this.editingSnippet.template_origin.name) || '';
+    },
     // Utility methods exposed to component
     highlightAll,
     highlightCode,

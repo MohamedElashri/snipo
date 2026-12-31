@@ -20,8 +20,8 @@
             <textarea class="editor-title-input"
                 :class="{ 'rtl': isArabicText(editingSnippet.title) }"
                 aria-label="Snippet title" x-model="editingSnippet.title" placeholder="Snippet title…" rows="1"
-                @input="scheduleAutoSave(); autoResizeTextarea($event.target)"
-                x-init="$watch('isEditing', (v) => { if(v) $nextTick(() => autoResizeTextarea($el)) })"></textarea>
+                @input="handleSnippetTitleInput($event.target)"
+                x-init="watchSnippetTitleResize($el)"></textarea>
         </div>
 
         <div class="editor-actions">
@@ -34,22 +34,22 @@
                     <path :d="editorExpanded ? 'm13 9 3 3-3 3' : 'm16 9-3 3 3 3'"></path>
                 </svg>
             </button>
-            <button class="btn-action" @click="toggleFavorite(editingSnippet)" x-show="editingSnippet?.id"
+            <button class="btn-action" @click="toggleFavorite(editingSnippet)" x-show="(editingSnippet && editingSnippet.id)"
                 title="Toggle Favorite">
-                <svg viewBox="0 0 24 24" :fill="editingSnippet?.is_favorite ? 'currentColor' : 'none'"
+                <svg viewBox="0 0 24 24" :fill="(editingSnippet && editingSnippet.is_favorite) ? 'currentColor' : 'none'"
                     stroke="currentColor" stroke-width="2">
                     <polygon
                         points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2">
                     </polygon>
                 </svg>
-                <span x-text="editingSnippet?.is_favorite ? 'Favorited' : 'Favorite'"></span>
+                <span x-text="(editingSnippet && editingSnippet.is_favorite) ? 'Favorited' : 'Favorite'"></span>
             </button>
             <button class="btn-action" @click="copyToClipboard(editingSnippet)" title="Copy active file">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                 <span>Copy</span>
             </button>
             <button class="btn-action" @click="copyShareLink(editingSnippet)"
-                x-show="editingSnippet?.id && editingSnippet?.is_public" title="Copy Share Link">
+                x-show="(editingSnippet && editingSnippet.id) && (editingSnippet && editingSnippet.is_public)" title="Copy Share Link">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
                     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
@@ -57,29 +57,29 @@
                 <span>Share</span>
             </button>
 
-            <details class="editor-more" x-show="editingSnippet?.id">
+            <details class="editor-more" x-show="(editingSnippet && editingSnippet.id)">
                 <summary>More<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></summary><div class="editor-more-menu">
                     <button class="btn-action" @click="copyAsRichText(editingSnippet)">Copy as rich text</button>
-                    <button class="btn-action" x-show="!editingSnippet?.deleted_at" @click="$el.closest('details').open = false; saveSnippetAsTemplate()">Save as template</button>
-                    <button class="btn-action" x-show="editingSnippet?.template_origin" @click="$el.closest('details').open = false; useTemplateAgain(editingSnippet.template_origin.id)">Use template again</button>
+                    <button class="btn-action" x-show="!(editingSnippet && editingSnippet.deleted_at)" @click="saveTemplateFromEditorMenu($el)">Save as template</button>
+                    <button class="btn-action" x-show="(editingSnippet && editingSnippet.template_origin)" @click="useTemplateAgainFromMenu($el)">Use template again</button>
                     <button class="btn-action" x-show="canConvertItem()"
-                        @click="$el.closest('details').open = false; convertItem()">Convert to note</button>
+                        @click="convertItemFromMenu($el)">Convert to note</button>
                     <button class="btn-action" x-show="canSetFolderOverview()" :disabled="savingFolderOverview"
-                        @click="$el.closest('details').open = false; setFolderOverview(editingSnippet.folder_id, editingSnippet.id)">
+                        @click="setFolderOverviewFromMenu($el)">
                         Set as folder overview
                     </button>
             <!-- Archive button -->
             <button class="btn-action" @click="toggleArchive(editingSnippet)"
-                x-show="editingSnippet?.id && settings.archive_enabled"
-                :title="editingSnippet?.is_archived ? 'Unarchive' : 'Archive'">
+                x-show="(editingSnippet && editingSnippet.id) && settings.archive_enabled"
+                :title="(editingSnippet && editingSnippet.is_archived) ? 'Unarchive' : 'Archive'">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    x-show="!editingSnippet?.is_archived">
+                    x-show="!(editingSnippet && editingSnippet.is_archived)">
                     <polyline points="21 8 21 21 3 21 3 8"></polyline>
                     <rect x="1" y="3" width="22" height="5"></rect>
                     <line x1="10" y1="12" x2="14" y2="12"></line>
                 </svg>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    x-show="editingSnippet?.is_archived">
+                    x-show="(editingSnippet && editingSnippet.is_archived)">
                     <polyline points="21 8 21 21 3 21 3 8"></polyline>
                     <rect x="1" y="3" width="22" height="5"></rect>
                     <line x1="10" y1="12" x2="14" y2="12"></line>
@@ -87,12 +87,12 @@
                     <line x1="9" y1="13" x2="12" y2="10"></line>
                     <line x1="15" y1="13" x2="12" y2="10"></line>
                 </svg>
-                <span x-text="editingSnippet?.is_archived ? 'Unarchive' : 'Archive'"></span>
+                <span x-text="(editingSnippet && editingSnippet.is_archived) ? 'Unarchive' : 'Archive'"></span>
             </button>
 
             <!-- History button -->
             <button class="btn-action" @click="openHistory(editingSnippet)"
-                x-show="editingSnippet?.id && settings.history_enabled" title="View History">
+                x-show="(editingSnippet && editingSnippet.id) && settings.history_enabled" title="View History">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M3 3v5h5"></path>
                     <path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"></path>
@@ -101,7 +101,7 @@
                 <span>History</span>
             </button>
 
-            <button class="btn-action danger" @click="confirmDelete(editingSnippet)" x-show="editingSnippet?.id"
+            <button class="btn-action danger" @click="confirmDelete(editingSnippet)" x-show="(editingSnippet && editingSnippet.id)"
                 title="Delete">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"></polyline>
@@ -115,7 +115,7 @@
             </details>
 
             <!-- Edit button (preview mode) -->
-            <button class="btn-action primary" x-show="!isEditing && !editingSnippet?.deleted_at"
+            <button class="btn-action primary" x-show="!isEditing && !(editingSnippet && editingSnippet.deleted_at)"
                 @click="startEditing()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
                     <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
@@ -125,7 +125,7 @@
             </button>
 
             <!-- Restore button (deleted mode) -->
-            <button class="btn-action primary" x-show="editingSnippet?.deleted_at"
+            <button class="btn-action primary" x-show="(editingSnippet && editingSnippet.deleted_at)"
                 @click="restoreSnippet(editingSnippet)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
                     <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
@@ -155,8 +155,8 @@
         </div>
     </div>
 
-    <div class="editor-status" x-show="!isEditing && editingSnippet?.template_origin">
-        <span x-text="'Created from ' + (editingSnippet?.template_origin?.name || '')"></span>
+    <div class="editor-status" x-show="!isEditing && (editingSnippet && editingSnippet.template_origin)">
+        <span x-text="'Created from ' + templateOriginName()"></span>
     </div>
 
     <div class="editor-status" x-show="isEditing">
@@ -186,15 +186,15 @@
                 <span class="preview-meta-label"
                     x-text="(editingSnippet.files && editingSnippet.files.length > 0) ? 'File' : 'Language'">Language</span>
                 <span class="language-badge"
-                    :style="{ background: getLanguageColor(activeFile?.language || editingSnippet.language) }"
-                    x-text="activeFile?.language || editingSnippet.language"></span>
+                    :style="{ background: getLanguageColor((activeFile && activeFile.language) || editingSnippet.language) }"
+                    x-text="(activeFile && activeFile.language) || editingSnippet.language"></span>
             </div>
             <div class="preview-meta-item" x-show="editingSnippet.folder_id">
                 <span class="preview-meta-label">Folder</span>
                 <a href="#" class="folder-link" @click.prevent="filterByFolder(editingSnippet.folder_id)"
-                    x-text="flattenedFolders.find(f => f.id == editingSnippet.folder_id)?.name || ''"></a>
+                    x-text="activeFolderName()"></a>
             </div>
-            <div class="preview-meta-item" x-show="editingSnippet.tags?.length > 0">
+            <div class="preview-meta-item" x-show="editingSnippet && editingSnippet.tags && editingSnippet.tags.length > 0">
                 <span class="preview-meta-label">Tags</span>
                 <div class="preview-tags">
                     <template x-for="tag in editingSnippet.tags" :key="tag">
@@ -203,7 +203,7 @@
                 </div>
             </div>
             <!-- Public status in preview mode (read-only indicator) -->
-            <div class="preview-meta-item" x-show="editingSnippet?.id">
+            <div class="preview-meta-item" x-show="(editingSnippet && editingSnippet.id)">
                 <div class="preview-public-indicator" :class="{ 'is-public': editingSnippet.is_public }">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13">
                         <circle cx="12" cy="12" r="10"></circle>
@@ -214,7 +214,7 @@
                 </div>
             </div>
             <!-- Gist Sync indicator in preview mode (read-only indicator) -->
-            <div class="preview-meta-item" x-show="editingSnippet?.id && isGistConfigured() && !window.SNIPO_CONFIG?.demoMode">
+            <div class="preview-meta-item" x-show="editingSnippet && editingSnippet.id && isGistConfigured() && !isDemoMode()">
                 <div class="preview-public-indicator" :class="{ 'is-public': isGistSyncEnabled(editingSnippet.id) }">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13">
                         <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
@@ -231,13 +231,13 @@
                 </a>
             </div>
             <!-- Expiration display in preview mode -->
-            <div class="preview-meta-item" x-show="editingSnippet?.expires_at && settings.auto_archive_enabled">
+            <div class="preview-meta-item" x-show="(editingSnippet && editingSnippet.expires_at) && settings.auto_archive_enabled">
                 <span class="preview-meta-label">Expires</span>
                 <span class="expiration-badge-preview"
                     :class="{ 'expired': isExpired(editingSnippet.expires_at) }"
                     x-text="resolveExpirationLabel(editingSnippet.expires_at)"></span>
             </div>
-            <div class="preview-meta-item" x-show="!editingSnippet?.expires_at && settings.auto_archive_enabled">
+            <div class="preview-meta-item" x-show="!(editingSnippet && editingSnippet.expires_at) && settings.auto_archive_enabled">
                 <span class="preview-meta-label">Expires</span>
                 <span class="expiration-badge-preview never">Never</span>
             </div>
@@ -265,12 +265,12 @@
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                     <polyline points="14 2 14 8 20 8"></polyline>
                 </svg>
-                <span class="preview-filename" x-text="activeFile?.filename || ''"></span>
+                <span class="preview-filename" x-text="(activeFile && activeFile.filename) || ''"></span>
             </div>
-            <div class="file-tabs-compact" x-show="editingSnippet.files?.length > 1">
+            <div class="file-tabs-compact" x-show="editingSnippet && editingSnippet.files && editingSnippet.files.length > 1">
                 <template x-for="(file, index) in editingSnippet.files" :key="index">
                     <button class="file-tab-compact" :class="{ 'active': activeFileIndex === index }"
-                        @click="selectFile(index); $nextTick(() => highlightAll())" :title="file.filename">
+                        @click="selectSnippetFile(index)" :title="file.filename">
                         <span x-text="file.filename"></span>
                     </button>
                 </template>
@@ -281,14 +281,14 @@
         <div class="preview-code-wrapper">
             <!-- Rendered markdown view -->
             <div class="preview-markdown-scroll markdown-content"
-                :class="{ 'rtl': isArabicText(activeFile?.content || editingSnippet.content) }"
-                x-show="(activeFile?.language || editingSnippet.language) === 'markdown'"
+                :class="{ 'rtl': isArabicText((activeFile && activeFile.content) || editingSnippet.content) }"
+                x-show="((activeFile && activeFile.language) || editingSnippet.language) === 'markdown'"
                 @click="copyMarkdownBlock($event)"
-                x-html="isNote ? '' : renderMarkdown(activeFile?.content ?? editingSnippet.content)">
+                x-safe-html="renderActiveMarkdown()">
             </div>
             <!-- Code view for non-markdown -->
-            <div class="preview-code-scroll" x-show="(activeFile?.language || editingSnippet.language) !== 'markdown'">
-                <pre><code :class="'language-' + (activeFile?.language || editingSnippet.language)" x-html="highlightCode(activeFile?.content || editingSnippet.content, activeFile?.language || editingSnippet.language)"></code></pre>
+            <div class="preview-code-scroll" x-show="((activeFile && activeFile.language) || editingSnippet.language) !== 'markdown'">
+                <pre><code :class="'language-' + activeFileLanguage()" x-safe-html="highlightActiveCode()"></code></pre>
             </div>
         </div>
     </div>
@@ -312,16 +312,16 @@
                             x-show="editingSnippet.files && editingSnippet.files.length > 0">
                             <!-- Display Mode -->
                             <span class="filename-display" x-show="!isRenaming"
-                                @dblclick="isRenaming = true; $nextTick(() => $refs.filenameInput.focus())"
-                                x-text="activeFile?.filename || 'New File'">
+                                @dblclick="startFilenameRename($refs)"
+                                x-text="(activeFile && activeFile.filename) || 'New File'">
                             </span>
                             <!-- Edit Mode -->
                             <input type="text" class="filename-input" x-ref="filenameInput" x-show="isRenaming"
-                                :value="activeFile?.filename || ''"
-                                @input="updateActiveFilename($event.target.value); autoResizeInput($event.target)"
-                                @blur="validateFilename(); isRenaming = false" @keydown.enter="$event.target.blur()"
-                                @keydown.escape="isRenaming = false; $event.target.value = activeFile?.filename || ''"
-                                x-init="$watch('isRenaming', val => { if(val) $nextTick(() => autoResizeInput($el)) })"
+                                :value="(activeFile && activeFile.filename) || ''"
+                                @input="handleFilenameInput($event.target)"
+                                @blur="finishFilenameRename()" @keydown.enter="$event.target.blur()"
+                                @keydown.escape="cancelFilenameRename($event.target)"
+                                x-init="watchRenameResize($el)"
                                 placeholder="filename.ext">
                         </div>
                         <span class="filename-placeholder"
@@ -330,13 +330,13 @@
                     </div>
 
                     <!-- File tabs (when multiple files) -->
-                    <div class="file-tabs-compact" x-show="editingSnippet.files && editingSnippet.files?.length > 1">
+                    <div class="file-tabs-compact" x-show="editingSnippet && editingSnippet.files && editingSnippet.files.length > 1">
                         <template x-for="(file, index) in editingSnippet.files" :key="index">
                             <button class="file-tab-compact" :class="{ 'active': activeFileIndex === index }"
                                 @click="selectFile(index)" :title="file.filename">
                                 <span x-text="file.filename"></span>
                                 <span class="file-tab-close-sm" @click.stop="removeFile(index)"
-                                    x-show="editingSnippet.files?.length > 1">×</span>
+                                    x-show="editingSnippet && editingSnippet.files && editingSnippet.files.length > 1">×</span>
                             </button>
                         </template>
                     </div>
@@ -361,8 +361,9 @@
 
             <!-- Right: Details sidebar -->
             <aside class="editor-details-sidebar" aria-label="Snippet details"
-                x-data="{ collapsed: window.matchMedia('(max-width: 640px)').matches }"
-                x-effect="if (isEditing && !isNote) collapsed = window.matchMedia('(max-width: 640px)').matches"
+                x-data="{ collapsed: false }"
+                x-init="collapsed = isCompactViewport()"
+                x-effect="syncDetailsCollapsed($data)"
                 :class="{ 'details-collapsed': collapsed }">
                 <div class="tags-sidebar-header editor-details-header">
                     <label>Details</label>
@@ -397,7 +398,7 @@
                         <div class="editor-details-section-title">Organize</div>
                         <div class="editor-field-inline compact">
                             <span class="editor-label">Language</span>
-                            <select :value="activeFile?.language || editingSnippet.language"
+                            <select :value="(activeFile && activeFile.language) || editingSnippet.language"
                                 class="language-select-full"
                                 @change="updateActiveFileLanguage($event.target.value)"
                                 title="Language">
@@ -449,16 +450,16 @@
                             </label>
                         </div>
 
-                        <div class="editor-field-inline compact editor-toggle-row" x-show="isGistConfigured() && !window.SNIPO_CONFIG?.demoMode">
+                        <div class="editor-field-inline compact editor-toggle-row" x-show="isGistConfigured() && !isDemoMode()">
                             <span class="editor-label">Gist</span>
                             <div class="editor-toggle-with-link">
                                 <label class="toggle-control" title="Sync this item to GitHub Gist">
                                     <input type="checkbox"
-                                        :checked="editingSnippet?.id ? isGistSyncEnabled(editingSnippet.id) : (editingSnippet?.sync_to_gist === true)"
-                                        @change="editingSnippet?.id ? toggleGistSyncForSnippet(editingSnippet.id) : editingSnippet.sync_to_gist = !editingSnippet.sync_to_gist">
+                                        :checked="(editingSnippet && editingSnippet.id) ? isGistSyncEnabled(editingSnippet.id) : ((editingSnippet && editingSnippet.sync_to_gist) === true)"
+                                        @change="(editingSnippet && editingSnippet.id) ? toggleGistSyncForSnippet(editingSnippet.id) : editingSnippet.sync_to_gist = !editingSnippet.sync_to_gist">
                                     <span class="control-thumb"></span>
                                 </label>
-                                <a x-show="editingSnippet?.id && getGistUrl(editingSnippet.id)" :href="getGistUrl(editingSnippet.id)"
+                                <a x-show="(editingSnippet && editingSnippet.id) && getGistUrl(editingSnippet.id)" :href="getGistUrl(editingSnippet.id)"
                                     target="_blank" class="gist-link-icon" title="View on GitHub" @click.stop>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="11" height="11">
                                         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
@@ -473,7 +474,7 @@
                             x-data="{ showCustom: false }">
                             <span class="editor-label">Expires</span>
                             <select x-model="editingSnippet.expires_at"
-                                @change="if ($el.value === '__custom__') { showCustom = true; $el.value = ''; } else { showCustom = false; scheduleAutoSave(); }"
+                                @change="handleExpirationSelectChange($el, $data)"
                                 :value="editingSnippet.expires_at || ''"
                                 class="expiration-select"
                                 title="Expiration">
@@ -492,8 +493,8 @@
                                 <input type="date" x-model="editingSnippet.expires_at"
                                     :min="todayDate()"
                                     class="expiration-date-input"
-                                    @change="showCustom = false; scheduleAutoSave()">
-                                <button type="button" @click="editingSnippet.expires_at = ''; showCustom = false; scheduleAutoSave()"
+                                    @change="saveCustomExpiration($data)">
+                                <button type="button" @click="clearCustomExpiration($data)"
                                     class="btn-clear-exp" title="Clear">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="11" height="11">
                                         <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -509,7 +510,7 @@
 
                         <div class="tag-add-section top">
                             <input type="text" class="tag-add-input" placeholder="Add tag..."
-                                @keydown.enter.prevent="addTag($event.target.value); $event.target.value = ''"
+                                @keydown.enter.prevent="submitTagInput($event.target)"
                                 list="existing-tags-edit">
                             <datalist id="existing-tags-edit">
                                 <template x-for="tag in tags" :key="tag.id">
@@ -531,10 +532,10 @@
                         </div>
 
                         <div class="tags-suggestions"
-                            x-show="tags.filter(t => !editingSnippet.tags.includes(t.name)).length > 0">
+                            x-show="hasAvailableTagSuggestions()">
                             <label class="tags-suggestions-label">Quick add:</label>
                             <div class="tags-suggestions-list">
-                                <template x-for="tag in tags.filter(t => !editingSnippet.tags.includes(t.name)).slice(0, 12)"
+                                <template x-for="tag in availableTagSuggestions()"
                                     :key="tag.id">
                                     <button class="tag-suggestion" @click="addTag(tag.name)" :title="tag.name">
                                         <span class="tag-dot" :style="{ background: tag.color }"></span>

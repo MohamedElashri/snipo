@@ -16,14 +16,14 @@
                 :aria-expanded="noteDetailsOpen" aria-controls="note-details" :disabled="saving">
                 Details
             </button>
-            <details class="note-more" x-show="!isEditing && editingSnippet.id" @click.outside="$el.open = false"
-                x-effect="if (isEditing || !showEditor || !isNote || !editingSnippet.id) $el.open = false">
+            <details class="note-more" x-show="!isEditing && editingSnippet.id" @click.outside="closeDetailsElement($el)"
+                x-effect="syncNoteMoreMenu($el)">
                 <summary class="btn-action">More
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path d="m6 9 6 6 6-6"></path>
                     </svg>
                 </summary>
-                <div class="note-more-actions" @click="if ($event.target.closest('button')) $el.closest('details').open = false">
+                <div class="note-more-actions" @click="closeNoteMoreOnAction($event, $el)">
                     <button type="button" class="btn-action" @click="copyToClipboard(editingSnippet)">Copy note</button>
                     <button type="button" class="btn-action" @click="downloadNote()">Download note</button>
                     <button type="button" class="btn-action" x-show="editingSnippet.is_public && !editingSnippet.deleted_at"
@@ -62,7 +62,7 @@
                 @click="setNoteMode('preview')">Preview</button>
         </div>
         <select aria-label="Format" x-model="editingSnippet.language" :disabled="saving"
-            @change="setNoteMode('write', { focus: false }); scheduleAutoSave()">
+            @change="handleNoteLanguageChange()">
             <option value="markdown">Markdown</option>
             <option value="plaintext">Plain text</option>
         </select>
@@ -82,12 +82,12 @@
                     <dt>Folder</dt>
                     <dd>
                         <button type="button" class="btn-action" x-show="editingSnippet.folder_id" @click="filterByFolder(editingSnippet.folder_id)"
-                            x-text="flattenedFolders.find(folder => folder.id == editingSnippet.folder_id)?.name"></button>
+                            x-text="activeFolderName()"></button>
                         <span x-show="!editingSnippet.folder_id">No folder</span>
                     </dd>
                 </div>
-                <div x-show="editingSnippet.tags?.length">
-                    <dt>Tags</dt><dd x-text="editingSnippet.tags?.join(', ')" dir="auto"></dd>
+                <div x-show="editingSnippet && editingSnippet.tags && editingSnippet.tags.length > 0">
+                    <dt>Tags</dt><dd x-text="snippetTagsJoined()" dir="auto"></dd>
                 </div>
                 <div>
                     <dt>Visibility</dt><dd x-text="editingSnippet.is_public ? 'Public' : 'Private'"></dd>
@@ -116,7 +116,7 @@
                     </select>
                 </label>
                 <div>
-                    <form class="note-tag-field" @submit.prevent="addTag($refs.noteTag.value); $refs.noteTag.value = ''">
+                    <form class="note-tag-field" @submit.prevent="submitTagInput($refs.noteTag)">
                         <label>Tags
                             <input type="text" x-ref="noteTag" list="note-tag-suggestions" placeholder="Add a tag" dir="auto">
                         </label>
@@ -127,7 +127,7 @@
                         </datalist>
                         <button type="submit" class="btn-action">Add</button>
                     </form>
-                    <div class="note-tags" x-show="editingSnippet.tags?.length">
+                    <div class="note-tags" x-show="editingSnippet && editingSnippet.tags && editingSnippet.tags.length > 0">
                         <template x-for="(tag, index) in editingSnippet.tags" :key="index">
                             <button type="button" class="btn-action" :aria-label="'Remove tag ' + tag" @click="removeTag(index)">
                                 <span x-text="tag"></span><span aria-hidden="true">×</span>
@@ -140,14 +140,14 @@
                         <input type="checkbox" x-model="editingSnippet.is_public" @change="scheduleAutoSave()"> Make public
                     </label>
                     <p x-show="editingSnippet.is_public">Anyone with the share link can read this note.</p>
-                    <label class="note-checkbox" x-show="isGistConfigured() && !window.SNIPO_CONFIG?.demoMode">
+                    <label class="note-checkbox" x-show="isGistConfigured() && !isDemoMode()">
                         <input type="checkbox" :checked="editingSnippet.id ? isGistSyncEnabled(editingSnippet.id) : editingSnippet.sync_to_gist"
                             @change="editingSnippet.id ? toggleGistSyncForSnippet(editingSnippet.id) : (editingSnippet.sync_to_gist = $event.target.checked, scheduleAutoSave())">
                         Sync to GitHub Gist
                     </label>
                     <label x-show="settings.auto_archive_enabled || editingSnippet.expires_at">Expiration
                         <input type="date" :value="noteExpirationDate()"
-                            @change="editingSnippet.expires_at = $event.target.value; scheduleAutoSave()">
+                            @change="handleNoteExpirationChange($event.target.value)">
                     </label>
                 </div>
             </div>
@@ -157,7 +157,7 @@
             <strong>A newer version was saved.</strong>
             <p>Review the latest version and merge any changes into your draft before saving again.</p>
             <p x-show="noteConflictFieldNames()" x-text="'This also keeps the latest changes to ' + noteConflictFieldNames() + '.'"></p>
-            <pre x-text="noteConflict?.content" dir="auto"></pre>
+            <pre x-text="(noteConflict && noteConflict.content)" dir="auto"></pre>
             <button class="btn-action" type="button" @click="useReviewedRevision()">I’ve reviewed the latest version</button>
         </section>
         <section class="note-edit-notice" x-show="isEditing && noteOverviewError" role="alert">
@@ -170,12 +170,12 @@
                 @input="scheduleAutoSave()" :readonly="saving" aria-label="Note body" placeholder="Start writing…" dir="auto"></textarea>
         </div>
         <div class="note-reader" id="note-preview" :class="{ 'note-reader-preview': isEditing }" x-show="!isEditing || noteMode === 'preview'">
-            <article class="markdown-content note-document" x-show="editingSnippet.language === 'markdown' && editingSnippet.content?.trim()"
+            <article class="markdown-content note-document" x-show="editingSnippet.language === 'markdown' && hasEditingContent()"
                 @click="copyMarkdownBlock($event)"
-                x-html="isNote && editingSnippet.language === 'markdown' && (!isEditing || noteMode === 'preview') ? renderMarkdown(editingSnippet.content) : ''" dir="auto"></article>
-            <article class="note-document note-plain" x-show="editingSnippet.language === 'plaintext' && editingSnippet.content?.trim()"
+                x-safe-html="renderActiveNoteMarkdown()" dir="auto"></article>
+            <article class="note-document note-plain" x-show="editingSnippet.language === 'plaintext' && hasEditingContent()"
                 x-text="editingSnippet.content" dir="auto"></article>
-            <p class="note-document note-empty" x-show="!editingSnippet.content?.trim()"
+            <p class="note-document note-empty" x-show="!hasEditingContent()"
                 x-text="isEditing ? 'Nothing to preview yet.' : 'This note is empty.'"></p>
         </div>
     </div>

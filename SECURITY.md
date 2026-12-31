@@ -102,8 +102,8 @@ requirements are defined in the [OpenAPI specification](docs/openapi.yaml).
 
 Snipo sends CSP, clickjacking, MIME-sniffing, referrer, permissions, and HSTS
 headers. HSTS only protects connections that already use HTTPS. The web CSP
-currently allows inline scripts, inline styles, and `unsafe-eval` for the
-frontend/editor stack, so it reduces but does not eliminate XSS risk.
+enforces `script-src 'self'` without `unsafe-inline`, `unsafe-eval`, or `blob:`;
+inline styles remain allowed for editor and component styling.
 
 ## Browser extension
 
