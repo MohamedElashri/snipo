@@ -1,10 +1,10 @@
 import * as vscode from 'vscode';
 import { useTemplate } from './templates';
-import { browseNotes, newNote, previewOpenNote, forgetNoteDocument, saveOpenNote, searchAndInsertSnippet, saveSelectedSnippet, replaceWithTemplate, openInSnipo, openInVSCode, updateSnippet, deleteSnippetCommand } from './commands';
+import { browseNotes, newNote, previewOpenNote, forgetNoteDocument, saveOpenNote, searchAndInsertSnippet, insertSnippetFromTree, saveSelectedSnippet, replaceWithTemplate, openInSnipo, openInVSCode, updateSnippet, deleteSnippetCommand } from './commands';
 import { SnippetTreeProvider, TagsTreeProvider } from './treeView';
 import { SnipoHoverProvider, SnipoCodeLensProvider } from './providers';
 import { SnipoStatusBar } from './statusBar';
-import { api, Snippet } from './api';
+import { api } from './api';
 import { SettingsViewProvider } from './settingsView';
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -46,13 +46,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
     // Register hidden command for tree view insertion
     context.subscriptions.push(
-        vscode.commands.registerCommand('snipo.insertSnippetFromTree', (arg: any) => {
-            let snippet = (arg && arg.snippet) ? arg.snippet : arg;
-            const editor = vscode.window.activeTextEditor;
-            if (editor && snippet && snippet.kind !== 'note') {
-                editor.insertSnippet(new vscode.SnippetString().appendText(snippet.content));
-            }
-        })
+        vscode.commands.registerCommand('snipo.insertSnippetFromTree', insertSnippetFromTree)
     );
 
     // Register Tree Views

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **VS Code:** Choose a file by name when inserting from the sidebar tree or
+  updating a saved multi-file snippet.
+
 ### Fixed
 
 - **Backups:** Require confirmation for replacement restores, preserve the

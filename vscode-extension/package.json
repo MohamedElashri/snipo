@@ -45,6 +45,10 @@
         "title": "Snipo: Search and Insert Snippet"
       },
       {
+        "command": "snipo.insertSnippetFromTree",
+        "title": "Insert Snippet"
+      },
+      {
         "command": "snipo.saveSelected",
         "title": "Snipo: Save Selected Code"
       },
@@ -90,6 +94,12 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "snipo.insertSnippetFromTree",
+          "when": "false"
+        }
+      ],
       "view/title": [
         {
           "command": "snipo.refreshTree",

@@ -177,7 +177,8 @@ so the same form works across clients.
 - In **Snippy**, press `t` in the snippet list. Use F2/F3 to switch files, F4 to
   copy, and Ctrl+S to save the draft.
 - In **VS Code**, run **Snipo: Use Template**. Review files, open them as untitled
-  editors, insert a file, or save the bundle to Snipo.
+  editors, insert a file, or save the bundle to Snipo. When you open, insert,
+  or update a saved multi-file snippet, choose the file by name.
 - In **Chrome and Firefox**, use the template picker in interactive **Save to
   Snipo**. A template can prefill fields from selected text, the page title,
   or the source URL.
