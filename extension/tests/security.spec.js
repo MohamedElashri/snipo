@@ -92,3 +92,54 @@ test('closing a popup before window creation returns cleans its draft and permit
   await expect.poll(() => background.evaluate(() => self.saveRequests)).toBe(1);
   await expect.poll(() => background.evaluate(async () => Object.keys(await chrome.storage.session.get(null)).filter(key => key.startsWith('snipoSaveDraft:')).length)).toBe(0);
 });
+
+test('content script checks configuration status without reading apiKey', async ({ page, context, extensionId }) => {
+  const fs = require('node:fs');
+  const contentSource = fs.readFileSync(require.resolve('../content.js'), 'utf8');
+  expect(contentSource).not.toContain('apiKey');
+
+  const background = context.serviceWorkers().find(worker => worker.url().includes(extensionId));
+  await background.evaluate(async () => {
+    await chrome.storage.sync.set({ instanceUrl: 'https://snipo.test' });
+    await chrome.storage.sync.remove('apiKey');
+  });
+  await page.route('https://code.test/**', route => route.fulfill({
+    contentType: 'text/html', body: '<pre><code>sample</code></pre>'
+  }));
+  await page.goto('https://code.test/unconfigured');
+  await page.waitForTimeout(300);
+  await expect(page.locator('.snipo-btn')).toHaveCount(0);
+
+  await page.goto(`chrome-extension://${extensionId}/options/options.html`);
+  expect(await page.evaluate(() => chrome.runtime.sendMessage({ action: 'getConfigurationStatus' }))).toEqual({ configured: false });
+
+  await background.evaluate(() => chrome.storage.sync.set({ apiKey: 'test-only-token' }));
+  expect(await page.evaluate(() => chrome.runtime.sendMessage({ action: 'getConfigurationStatus' }))).toEqual({ configured: true });
+});
+
+test('background rejects getConfigurationStatus from another extension sender', async () => {
+  const fs = require('node:fs');
+  const vm = require('node:vm');
+  let listener;
+  const chrome = {
+    runtime: {
+      id: 'trusted-extension',
+      onInstalled: { addListener() {} },
+      onMessage: { addListener(fn) { listener = fn; } },
+      getURL: path => 'chrome-extension://trusted-extension/' + path,
+    },
+    contextMenus: { onClicked: { addListener() {} } },
+    tabs: {},
+    storage: {
+      sync: {
+        get: async () => { throw new Error('storage must not be read for untrusted senders'); },
+      },
+    },
+  };
+  const source = fs.readFileSync(require.resolve('../background.src.js'), 'utf8').replace(/^import .*;\n/, '');
+  vm.runInNewContext(source, { chrome, console, URL, SnipoClient: class {} });
+  let responded = false;
+  const keepOpen = listener({ action: 'getConfigurationStatus' }, { id: 'other-extension' }, () => { responded = true; });
+  expect(keepOpen).toBeUndefined();
+  expect(responded).toBe(false);
+});
