@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **VS Code and Snippy:** Review concurrent note edits while keeping the draft
   and newer sharing settings for the next save.
 
+### Security
+
+- **Snippy:** Path-escape snippet IDs in API request URLs.
+
 ## [2.2.10] - 2026-12-31
 
 ### Changed
