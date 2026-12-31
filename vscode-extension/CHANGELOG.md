@@ -5,6 +5,7 @@ Changes below apply to Snipo's VS Code extension.
 ## [Unreleased]
 
 - **Security:** Escape snippet titles and descriptions in editor hover previews to prevent Markdown link and image injection.
+- Compare a changed note with the server version while keeping your draft open.
 
 ## [2.2.10] - 2026-12-31
 

@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import * as sinon from 'sinon';
-import { api, SnipoAPI, Snippet } from '../api';
+import { api, NoteConflictError, SnipoAPI, Snippet } from '../api';
 
 suite('SnipoAPI Test Suite', () => {
     vscode.window.showInformationMessage('Start all API tests.');
@@ -130,6 +130,36 @@ suite('SnipoAPI Test Suite', () => {
 
         cache.callsFake(key => String(key).includes('note_snippets_all_undefined') ? [full] : undefined);
         assert.deepStrictEqual(await api.getSnippet(summary.id, { offlineFallback: summary }), full);
+    });
+
+    test('note revision conflicts reach the editor command', async () => {
+        fetchStub.resolves({
+            ok: false, status: 409, json: async () => ({ error: { code: 'NOTE_CONFLICT' } }),
+        });
+        const showError = sinon.stub(vscode.window, 'showErrorMessage');
+        await assert.rejects(api.updateSnippet('changed', { kind: 'note', revision: 1 }), NoteConflictError);
+        assert.ok(showError.notCalled);
+    });
+
+    test('a removed note keeps the draft open, and other validation still reaches the error message', async () => {
+        const warning = sinon.stub(vscode.window, 'showWarningMessage');
+        const showError = sinon.stub(vscode.window, 'showErrorMessage');
+        fetchStub.onFirstCall().resolves({ ok: false, status: 404, json: async () => ({}) });
+        fetchStub.onSecondCall().resolves({
+            ok: false, status: 400,
+            json: async () => ({ error: { code: 'VALIDATION_ERROR', details: [{ field: 'kind' }] } }),
+        });
+        fetchStub.onThirdCall().resolves({
+            ok: false, status: 400,
+            json: async () => ({ error: { code: 'VALIDATION_ERROR', details: [{ field: 'title', message: 'Enter a title' }] } }),
+        });
+        for (let attempt = 0; attempt < 3; attempt++) {
+            assert.strictEqual(await api.updateSnippet('removed', { kind: 'note', revision: 1 }), null);
+        }
+        assert.strictEqual(warning.callCount, 2);
+        assert.ok(warning.getCalls().every(call => String(call.args[0]).includes('draft is still open')));
+        assert.ok(showError.calledOnce);
+        assert.match(String(showError.firstCall.args[0]), /Enter a title/);
     });
 
     test('successful writes refresh all sidebar lists',async()=>{
