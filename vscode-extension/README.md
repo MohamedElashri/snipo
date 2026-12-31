@@ -37,6 +37,12 @@ Once installed, Snipo needs to connect to your backend:
 3. Enter your Snipo Server URL (e.g. `http://localhost:8080`).
 4. Enter your API Token.
 
+## Snippet search
+
+Type a title, description, filename, or text from a saved file into the snippet
+picker. Choose **Load More Matches** to see the next page. For a multi-file
+snippet, choose a file by name when opening it or inserting its contents.
+
 ## Notes
 
 Open the **Notes** view to browse saved notes or start one with **Snipo: New Note**.

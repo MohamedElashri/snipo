@@ -2,6 +2,10 @@
 
 Changes below apply to Snipo's VS Code extension.
 
+## [Unreleased]
+
+- Find matches in saved filenames and secondary files, load more results, and pick a saved file to open or insert.
+
 ## [2.2.9] - 2026-12-25
 
 - Update TypeScript, Node.js type declarations, and the extension test runner.

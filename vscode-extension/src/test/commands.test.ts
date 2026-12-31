@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import * as sinon from 'sinon';
 import { useTemplate } from '../templates';
 import { searchAndInsertSnippet, saveSelectedSnippet, updateSnippet, openInSnipo, openInVSCode, newNote, previewOpenNote, saveOpenNote } from '../commands';
-import { api } from '../api';
+import { api, PickerSnippet, Snippet } from '../api';
 import { SnipoCodeLensProvider } from '../providers';
 
 suite('Commands Test Suite', () => {
@@ -12,6 +12,15 @@ suite('Commands Test Suite', () => {
     let insertSnippetStub: sinon.SinonStub;
     let isConfiguredStub: sinon.SinonStub;
 
+    const savedBundle: Snippet = {
+        id: 'bundle', title: 'Compose bundle', description: '', content: 'services: {}', language: 'yaml',
+        is_public: false, is_favorite: false,
+        files: [
+            { id: 1, filename: 'compose.yaml', content: 'services: {}', language: 'yaml' },
+            { id: 2, filename: 'health.sh', content: 'echo health', language: 'bash' },
+        ],
+    };
+
     setup(() => {
         showQuickPickStub = sinon.stub(vscode.window, 'showQuickPick');
         showInputBoxStub = sinon.stub(vscode.window, 'showInputBox');
@@ -19,14 +28,15 @@ suite('Commands Test Suite', () => {
         
         // Mock active editor
         insertSnippetStub = sinon.stub();
-        sinon.stub(vscode.window, 'activeTextEditor').get(() => ({
+        const editor = {
             insertSnippet: insertSnippetStub,
             selection: new vscode.Selection(0, 0, 0, 0),
             document: {
                 getText: () => 'const test = true;',
                 languageId: 'typescript'
             }
-        }));
+        };
+        sinon.stub(vscode.window, 'activeTextEditor').get(() => editor);
     });
 
     teardown(() => {
@@ -90,7 +100,7 @@ suite('Commands Test Suite', () => {
             selectedItems: [{ snippet: { id: 'existing', title: 'Existing' } }],
             onDidChangeValue: () => {}, onDidHide: () => {},
             onDidAccept: (fn: () => void) => { accept = fn; },
-            show: () => accept(), hide: () => {}, dispose: () => {}
+            show: () => queueMicrotask(accept), hide: () => {}, dispose: () => {}
         };
         sinon.stub(vscode.window, 'createQuickPick').returns(picker);
         sinon.stub(api, 'getSnippets').resolves([]);
@@ -116,7 +126,7 @@ suite('Commands Test Suite', () => {
                 selectedItems: [{ snippet: { id: 'existing', title: 'Stale title' } }],
                 onDidChangeValue: () => {}, onDidHide: () => {},
                 onDidAccept: (fn: () => void) => { accept = fn; },
-                show: () => accept(), hide: () => {}, dispose: () => {}
+                show: () => queueMicrotask(accept), hide: () => {}, dispose: () => {}
             };
             sinon.stub(vscode.window, 'createQuickPick').returns(picker);
             sinon.stub(api, 'getSnippets').resolves([]);
@@ -161,11 +171,11 @@ suite('Commands Test Suite', () => {
         };
         sinon.stub(vscode.window, 'createQuickPick').returns(picker);
         let resolveInitial!: (items: any[]) => void;
-        let resolveOld!: (items: any[]) => void;
-        sinon.stub(api, 'getSnippets').returns(new Promise(resolve => { resolveInitial = resolve; }));
+        let resolveOld!: (value: { items: PickerSnippet[]; hasMore: boolean }) => void;
+        const initial = sinon.stub(api, 'getSnippets').returns(new Promise(resolve => { resolveInitial = resolve; }));
         const search = sinon.stub(api, 'searchSnippets');
         search.onFirstCall().returns(new Promise(resolve => { resolveOld = resolve; }));
-        search.onSecondCall().resolves([{ id: 'new', title: 'Newest' } as any]);
+        search.onSecondCall().resolves({ items: [{ ...savedBundle, id: 'new', title: 'Newest' }], hasMore: false });
         const pending = searchAndInsertSnippet();
         await clock.tickAsync(0);
         change('old');
@@ -174,13 +184,68 @@ suite('Commands Test Suite', () => {
         await clock.tickAsync(300);
         assert.strictEqual(picker.items[0].snippet.id, 'new');
         resolveInitial([{ id: 'initial', title: 'Initial' }]);
-        resolveOld([{ id: 'old', title: 'Old' }]);
+        resolveOld({ items: [{ ...savedBundle, id: 'old', title: 'Old' }], hasMore: false });
         await clock.tickAsync(0);
         assert.strictEqual(picker.items[0].snippet.id, 'new');
         assert.strictEqual(picker.busy, false);
+        assert.ok(initial.firstCall.args[5]?.aborted);
+        assert.ok(search.firstCall.args[2]?.aborted);
         hide();
         await pending;
         assert.strictEqual(picker.dispose.calledOnce, true);
+    });
+
+    test('typed search shows named matches, loads a second page, and cancels an older continuation', async () => {
+        const clock = sinon.useFakeTimers();
+        let change: (value: string) => void = () => {};
+        let accept: () => void = () => {};
+        let hide: () => void = () => {};
+        const picker: any = {
+            items: [], selectedItems: [], busy: false,
+            onDidChangeValue: (fn: typeof change) => { change = fn; },
+            onDidAccept: (fn: typeof accept) => { accept = fn; },
+            onDidHide: (fn: typeof hide) => { hide = fn; },
+            show: () => {}, dispose: () => {}, hide: () => hide(),
+        };
+        sinon.stub(vscode.window, 'createQuickPick').returns(picker);
+        sinon.stub(api, 'getSnippets').resolves([]);
+        const match: PickerSnippet = { ...savedBundle, is_summary: true, preview_filename: 'compose.yaml', preview: 'services: {}' };
+        const later = { ...match, id: 'later-match', title: 'Another bundle' };
+        const search = sinon.stub(api, 'searchSnippets');
+        search.onFirstCall().resolves({ items: [match], hasMore: true });
+        search.onSecondCall().resolves({ items: [match, later], hasMore: true });
+        let resolveThird!: (result: { items: PickerSnippet[]; hasMore: boolean }) => void;
+        search.onThirdCall().returns(new Promise(resolve => { resolveThird = resolve; }));
+        search.onCall(3).resolves({ items: [later], hasMore: false });
+        const detail = sinon.stub(api, 'getSnippet').resolves({ ...savedBundle, files: [] });
+
+        const pending = searchAndInsertSnippet();
+        await clock.tickAsync(0);
+        change('health.sh');
+        await clock.tickAsync(300);
+        assert.strictEqual(picker.items[0].detail, 'health.sh');
+        assert.strictEqual(picker.items[0].alwaysShow, true);
+        assert.strictEqual(picker.items[1].label, 'Load More Matches');
+        picker.selectedItems = [picker.items[1]];
+        accept();
+        await clock.tickAsync(0);
+        assert.deepStrictEqual(search.secondCall.args.slice(0, 2), ['health.sh', 2]);
+        assert.deepStrictEqual(picker.items.map((item: any) => item.snippet?.id), [match.id, later.id, undefined]);
+        assert.ok(detail.notCalled);
+
+        picker.selectedItems = [picker.items[2]];
+        accept();
+        change('Another');
+        await clock.tickAsync(300);
+        assert.ok(search.thirdCall.args[2]?.aborted);
+        resolveThird({ items: [match], hasMore: false });
+        await clock.tickAsync(0);
+        assert.deepStrictEqual(picker.items.map((item: any) => item.snippet?.id), [later.id]);
+        picker.selectedItems = [picker.items[0]];
+        accept();
+        await pending;
+        assert.ok(detail.calledOnceWithExactly(later.id, { offlineFallback: later }));
+        assert.strictEqual(insertSnippetStub.firstCall.args[0].value, new vscode.SnippetString().appendText(savedBundle.content).value);
     });
 
     test('new editor languages are offered and LaTeX is detected', async () => {
@@ -210,6 +275,18 @@ suite('Commands Test Suite', () => {
         await openInVSCode({...fresh,content:'stale sidebar content'});
         assert.strictEqual(get.calledWith('current'),true);
         assert.strictEqual((open.firstCall.args[0] as any).content,'updated on server');
+    });
+
+    test('opens the complete secondary file from a search summary', async () => {
+        const summary = { ...savedBundle, is_summary: true, content: '', files: savedBundle.files?.map(file => ({ ...file, content: '' })) };
+        const detail = sinon.stub(api, 'getSnippet').resolves(savedBundle);
+        const open = sinon.stub(vscode.workspace, 'openTextDocument').resolves({} as any);
+        sinon.stub(vscode.window, 'showTextDocument').resolves({} as any);
+        showQuickPickStub.callsFake(async items => items[1]);
+
+        await openInVSCode(summary);
+        assert.ok(detail.calledOnceWithExactly(summary.id, { offlineFallback: summary }));
+        assert.deepStrictEqual(open.firstCall.args[0], { language: 'shellscript', content: 'echo health' });
     });
 
     test('editing a note sends its current revision and preserves organization', async () => {
