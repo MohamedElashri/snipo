@@ -57,9 +57,13 @@ func TestConcurrentFailuresCannotSkipProgressiveDelay(t *testing.T) {
 
 func TestBusyPasswordVerificationReturnsRetryWithoutRecordingFailure(t *testing.T) {
 	svc := NewService(nil, "correct-password", "fixture-secret", time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)), false)
-	svc.passwordMu.Lock()
+	for i := 0; i < cap(svc.passwordSem); i++ {
+		svc.passwordSem <- struct{}{}
+	}
 	valid, delay := svc.VerifyPasswordWithDelay("correct-password", "other-client")
-	svc.passwordMu.Unlock()
+	for i := 0; i < cap(svc.passwordSem); i++ {
+		<-svc.passwordSem
+	}
 	if valid || delay <= 0 {
 		t.Fatalf("busy verification: valid=%v delay=%v", valid, delay)
 	}
@@ -71,5 +75,28 @@ func TestBusyPasswordVerificationReturnsRetryWithoutRecordingFailure(t *testing.
 	}
 	if !svc.VerifyPassword("correct-password") || svc.VerifyPassword("wrong-password") {
 		t.Fatal("direct password verification changed")
+	}
+}
+
+func TestOneClientCannotStarveAnother(t *testing.T) {
+	svc := NewService(nil, "correct-password", "fixture-secret", time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)), false)
+	// Simulate one client occupying a verification slot and having an in-flight attempt.
+	if delay, ok := svc.failedAttempts.BeginAttempt("busy-client"); !ok || delay != 0 {
+		t.Fatalf("BeginAttempt(busy-client) = (%v, %v)", delay, ok)
+	}
+	svc.passwordSem <- struct{}{}
+	defer func() {
+		<-svc.passwordSem
+		svc.failedAttempts.CancelAttempt("busy-client")
+	}()
+
+	// A second attempt from the same busy client must be delayed.
+	if valid, delay := svc.VerifyPasswordWithDelay("correct-password", "busy-client"); valid || delay <= 0 {
+		t.Fatalf("same busy client should be delayed: valid=%v delay=%v", valid, delay)
+	}
+
+	// An independent client must still succeed immediately while the first slot is held.
+	if valid, delay := svc.VerifyPasswordWithDelay("correct-password", "other-client"); !valid || delay != 0 {
+		t.Fatalf("other client starved by busy client: valid=%v delay=%v", valid, delay)
 	}
 }
