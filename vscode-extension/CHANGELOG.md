@@ -2,6 +2,10 @@
 
 Changes below apply to Snipo's VS Code extension.
 
+## [Unreleased]
+
+- **Security:** Scope offline cache entries by server URL and a SHA-256 digest of the API token, and clear cached entries when disconnecting or switching servers or tokens.
+
 ## [2.2.10] - 2026-12-31
 
 - Find matches in saved filenames and secondary files, load more results, and pick a saved file to open or insert.

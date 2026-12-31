@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as vscode from 'vscode';
 import { SnipoClient, Snippet, SnippetWrite, Tag, Folder, TemplateDraft } from '@snipo/api-client';
 
@@ -42,13 +43,34 @@ export type PickerSnippet = Snippet & { is_summary?: boolean; preview?: string; 
 
 const searchPageSize = 20;
 
+function buildCacheScope(apiUrl: string, apiToken?: string): string {
+    const normalizedUrl = (apiUrl || '').replace(/\/+$/, '');
+    const tokenDigest = apiToken
+        ? createHash('sha256').update(apiToken).digest('hex').slice(0, 16)
+        : '';
+    return JSON.stringify([normalizedUrl, tokenDigest]);
+}
+
+function isCacheKey(key: string): boolean {
+    return key.startsWith('["snipo-cache",');
+}
+
 export class SnipoAPI {
     private client: SnipoClient;
     private context?: vscode.ExtensionContext;
-    private cacheScope = '';
+    private cacheScope: string | null = null;
 
     private cacheKey(key: string): string {
-        return JSON.stringify(['snipo-cache', this.cacheScope, key]);
+        return JSON.stringify(['snipo-cache', this.cacheScope ?? '', key]);
+    }
+
+    async clearCache(): Promise<void> {
+        if (!this.context || typeof this.context.globalState.keys !== 'function') return;
+        for (const key of [...this.context.globalState.keys()]) {
+            if (isCacheKey(key)) {
+                await this.context.globalState.update(key, undefined);
+            }
+        }
     }
 
     constructor() {
@@ -80,9 +102,15 @@ export class SnipoAPI {
             apiToken = await this.context.secrets.get('snipo.apiToken');
         }
 
-        this.cacheScope = (apiUrl || '').replace(/\/+$/, '');
+        const previousScope = this.cacheScope;
+        const nextScope = buildCacheScope(apiUrl, apiToken);
+        this.cacheScope = nextScope;
         this.client.updateBaseURL(apiUrl || '');
         this.client.updateToken(apiToken);
+
+        if (previousScope !== null && previousScope !== nextScope) {
+            await this.clearCache();
+        }
     }
 
     async isConfigured(): Promise<boolean> {

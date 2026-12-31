@@ -142,21 +142,67 @@ suite('SnipoAPI Test Suite', () => {
         }
     });
 
-    test('offline lists never use another server cache',async()=>{
+    test('offline lists never use another server cache and clear cache on switch',async()=>{
         let url='https://first.test';
+        let token='token-a';
         sinon.stub(vscode.workspace,'getConfiguration').returns({inspect:()=>({globalValue:url})} as any);
-        const cache=new Map<string,any>();const subscriptions:any[]=[];
+        const cache=new Map<string,any>([['unrelated-key','keep']]);const subscriptions:any[]=[];
         const client=new SnipoAPI();
-        await client.init({secrets:{get:async()=> 'token',onDidChange:()=>({dispose(){}})},subscriptions,globalState:{get:(key:string)=>cache.get(key),update:async(key:string,value:any)=>{cache.set(key,value)}}} as any);
+        await client.init({
+            secrets:{get:async()=> token,onDidChange:()=>({dispose(){}})},
+            subscriptions,
+            globalState:{
+                keys:()=>Array.from(cache.keys()),
+                get:(key:string)=>cache.get(key),
+                update:async(key:string,value:any)=>{if(value===undefined)cache.delete(key);else cache.set(key,value);}
+            }
+        } as any);
         try {
             fetchStub.resolves({ok:true,status:200,json:async()=>({data:[{id:'first',title:'First server',content:'code'}]})});
             assert.strictEqual((await client.getSnippets())[0].id,'first');
+            assert.ok(Array.from(cache.keys()).some(key=>key.startsWith('["snipo-cache",')));
+            assert.ok(!Array.from(cache.keys()).some(key=>key.includes(token)));
             url='https://second.test';await (client as any).updateConfig();
+            assert.ok(!Array.from(cache.keys()).some(key=>key.startsWith('["snipo-cache",')));
+            assert.strictEqual(cache.get('unrelated-key'),'keep');
             fetchStub.rejects(new TypeError('fetch failed'));
             assert.deepStrictEqual(await client.getSnippets(),[]);
             url='https://first.test';await (client as any).updateConfig();
-            assert.strictEqual((await client.getSnippets())[0].id,'first');
+            assert.deepStrictEqual(await client.getSnippets(),[]);
         }finally{subscriptions.forEach(s=>s.dispose())}
+    });
+
+    test('switching tokens on the same server isolates and clears cached snippets', async () => {
+        const url = 'https://same.test';
+        let token = 'secret-token-one';
+        sinon.stub(vscode.workspace, 'getConfiguration').returns({ inspect: () => ({ globalValue: url }) } as any);
+        const cache = new Map<string, any>();
+        const subscriptions: any[] = [];
+        const client = new SnipoAPI();
+        await client.init({
+            secrets: { get: async () => token, onDidChange: () => ({ dispose() {} }) },
+            subscriptions,
+            globalState: {
+                keys: () => Array.from(cache.keys()),
+                get: (key: string) => cache.get(key),
+                update: async (key: string, value: any) => { if (value === undefined) cache.delete(key); else cache.set(key, value); }
+            }
+        } as any);
+        try {
+            fetchStub.resolves({ ok: true, status: 200, json: async () => ({ data: [{ id: 'tok1', title: 'Token 1', content: 'code' }] }) });
+            assert.strictEqual((await client.getSnippets())[0].id, 'tok1');
+            const keys = Array.from(cache.keys());
+            assert.strictEqual(keys.length, 1);
+            assert.ok(!keys[0].includes(token), 'cache key must not contain raw token');
+
+            token = 'secret-token-two';
+            await (client as any).updateConfig();
+            assert.strictEqual(cache.size, 0, 'switching tokens must clear cached entries');
+            fetchStub.rejects(new TypeError('fetch failed'));
+            assert.deepStrictEqual(await client.getSnippets(), []);
+        } finally {
+            subscriptions.forEach(s => s.dispose());
+        }
     });
 
 });
