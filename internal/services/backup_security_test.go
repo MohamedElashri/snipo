@@ -4,6 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -397,5 +400,83 @@ func TestValidateRejectsTraversalFilenames(t *testing.T) {
 		if _, err := svc.Import(context.Background(), content, models.ImportOptions{Strategy: "replace"}); err == nil {
 			t.Fatalf("expected filename %q to be rejected on replacement import", name)
 		}
+	}
+}
+
+func TestBackupEncryptionV2AndLegacyDecrypt(t *testing.T) {
+	svc := &BackupService{encryptionSalt: "legacy-salt"}
+	plaintext := []byte(`{"version":"1.0","snippets":[]}`)
+	password := "strong-backup-password"
+
+	ct1, err := svc.encrypt(plaintext, password)
+	if err != nil {
+		t.Fatalf("encrypt #1 failed: %v", err)
+	}
+	ct2, err := svc.encrypt(plaintext, password)
+	if err != nil {
+		t.Fatalf("encrypt #2 failed: %v", err)
+	}
+
+	if !bytes.HasPrefix(ct1, []byte(backupEncMagicV2)) || !bytes.HasPrefix(ct2, []byte(backupEncMagicV2)) {
+		t.Fatal("expected v2 magic header on encrypted backups")
+	}
+	salt1 := ct1[len(backupEncMagicV2) : len(backupEncMagicV2)+backupEncSaltLen]
+	salt2 := ct2[len(backupEncMagicV2) : len(backupEncMagicV2)+backupEncSaltLen]
+	if bytes.Equal(salt1, salt2) {
+		t.Fatal("expected distinct random salts for identical plaintext and password")
+	}
+	if bytes.Equal(ct1, ct2) {
+		t.Fatal("expected distinct ciphertexts for identical plaintext and password")
+	}
+
+	// Decrypt works even when configured encryptionSalt changes.
+	otherSaltSvc := &BackupService{encryptionSalt: "completely-different-salt"}
+	got, err := otherSaltSvc.decrypt(ct1, password)
+	if err != nil {
+		t.Fatalf("v2 decrypt with different configured salt failed: %v", err)
+	}
+	if !bytes.Equal(got, plaintext) {
+		t.Fatalf("decrypted plaintext = %q, want %q", got, plaintext)
+	}
+
+	// Wrong password fails.
+	if _, err := svc.decrypt(ct1, "wrong-password"); err == nil {
+		t.Fatal("expected decryption with wrong password to fail")
+	}
+
+	// Tampered header fails AAD verification.
+	tampered := append([]byte(nil), ct1...)
+	tampered[len(backupEncMagicV2)] ^= 0x01
+	if _, err := svc.decrypt(tampered, password); err == nil {
+		t.Fatal("expected decryption with tampered salt header to fail")
+	}
+
+	// Truncated v2 payload fails cleanly.
+	if _, err := svc.decrypt([]byte(backupEncMagicV2+"short"), password); err == nil {
+		t.Fatal("expected decryption of truncated v2 payload to fail")
+	}
+
+	// Legacy v1 backup encrypted with configured salt + 100k iterations still decrypts.
+	legacyKey := svc.deriveKey(password)
+	block, err := aes.NewCipher(legacyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		t.Fatal(err)
+	}
+	legacyCT := gcm.Seal(nonce, nonce, plaintext, nil)
+
+	legacyGot, err := svc.decrypt(legacyCT, password)
+	if err != nil {
+		t.Fatalf("legacy decrypt failed: %v", err)
+	}
+	if !bytes.Equal(legacyGot, plaintext) {
+		t.Fatalf("legacy decrypted plaintext = %q, want %q", legacyGot, plaintext)
 	}
 }

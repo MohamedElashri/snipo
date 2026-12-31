@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local and S3 restores.
 - **VS Code and Snippy:** Review concurrent note edits while keeping the draft
   and newer sharing settings for the next save.
+- Encrypt password-protected backups with a versioned header, a random per-backup
+  32-byte salt, and 600,000 PBKDF2-SHA-256 iterations while keeping legacy
+  `.enc` backups decryptable.
 
 ### Security
 
