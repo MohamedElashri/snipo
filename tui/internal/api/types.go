@@ -47,6 +47,28 @@ type ErrorResponse struct {
 	} `json:"error"`
 }
 
+// RequestError carries the HTTP status and API code for a failed request.
+type RequestError struct {
+	StatusCode int
+	Code       string
+	details    interface{}
+	message    string
+}
+
+func (e *RequestError) Error() string { return e.message }
+
+// HasField reports whether the API returned a validation error for field.
+func (e *RequestError) HasField(field string) bool {
+	details, _ := e.details.([]interface{})
+	for _, detail := range details {
+		value, _ := detail.(map[string]interface{})
+		if value["field"] == field {
+			return true
+		}
+	}
+	return false
+}
+
 type Snippet = models.Snippet
 type File = models.SnippetFile
 type Tag = models.Tag

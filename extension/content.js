@@ -24,9 +24,8 @@ function createSVGFromString(svgString) {
 
 // Initialize
 function init() {
-    chrome.storage.sync.get(['instanceUrl', 'apiKey', 'ignoredSites'], (items) => {
+    chrome.storage.sync.get(['instanceUrl', 'ignoredSites'], (items) => {
         const instanceUrl = items.instanceUrl;
-        const apiKey = items.apiKey;
         const ignoredSites = items.ignoredSites || [];
 
         // Check ignored sites
@@ -37,12 +36,6 @@ function init() {
 
         if (isIgnored) {
             console.log(`Snipo Extension: Disabled on ${currentHostname} (Ignored List).`);
-            return;
-        }
-
-        // Check if configured
-        if (!instanceUrl || !apiKey) {
-            console.log("Snipo Extension: Not configured. Skipping injection.");
             return;
         }
 
@@ -61,25 +54,33 @@ function init() {
             }
         }
 
-        scanForCode();
+        // Ask the background script whether credentials are configured without exposing the API key to content scripts.
+        chrome.runtime.sendMessage({ action: 'getConfigurationStatus' }, (response) => {
+            if (chrome.runtime.lastError || !response?.configured) {
+                console.log("Snipo Extension: Not configured. Skipping injection.");
+                return;
+            }
 
-        // Observer for dynamic content (SPA navigation, etc.)
-        const observer = new MutationObserver((mutations) => {
-            let shouldScan = false;
-            for (const mutation of mutations) {
-                if (mutation.addedNodes.length > 0) {
-                    shouldScan = true;
-                    break;
+            scanForCode();
+
+            // Observer for dynamic content (SPA navigation, etc.)
+            const observer = new MutationObserver((mutations) => {
+                let shouldScan = false;
+                for (const mutation of mutations) {
+                    if (mutation.addedNodes.length > 0) {
+                        shouldScan = true;
+                        break;
+                    }
                 }
-            }
-            if (shouldScan) {
-                // Debounce
-                clearTimeout(window.snipoScanTimeout);
-                window.snipoScanTimeout = setTimeout(scanForCode, 1000);
-            }
-        });
+                if (shouldScan) {
+                    // Debounce
+                    clearTimeout(window.snipoScanTimeout);
+                    window.snipoScanTimeout = setTimeout(scanForCode, 1000);
+                }
+            });
 
-        observer.observe(document.body, { childList: true, subtree: true });
+            observer.observe(document.body, { childList: true, subtree: true });
+        });
     });
 }
 

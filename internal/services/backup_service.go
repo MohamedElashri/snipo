@@ -304,15 +304,80 @@ func (b *BackupService) Import(ctx context.Context, content []byte, opts models.
 		}
 	}
 
+	var result *models.ImportResult
 	if opts.Strategy == "replace" {
 		if err := validateReplacementBackup(data); err != nil {
 			return nil, err
 		}
+		result, err = b.replace(ctx, data)
+	} else {
+		result, err = b.importData(ctx, data, opts.Strategy, nil)
 	}
+	if err != nil {
+		return nil, err
+	}
+	b.logger.Info("backup imported",
+		"snippets", result.SnippetsImported,
+		"tags", result.TagsImported,
+		"folders", result.FoldersImported,
+		"errors", len(result.Errors),
+	)
+	return result, nil
+}
+
+func (b *BackupService) replace(ctx context.Context, data models.BackupData) (*models.ImportResult, error) {
+	tx, err := b.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin backup replacement: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Bind a private copy of the services to the same transaction. Concurrent
+	// requests continue to use their existing repositories on the pool.
+	restore := *b
+	restore.tagRepo = repository.NewTagRepository(tx)
+	restore.folderRepo = repository.NewFolderRepository(tx)
+	if b.templateRepo != nil {
+		restore.templateRepo = repository.NewTemplateRepository(tx)
+	}
+	snippets := *b.snippetSvc
+	snippets.repo = repository.NewSnippetRepository(tx)
+	snippets.strictRestore = true
+	if snippets.tagRepo != nil {
+		snippets.tagRepo = restore.tagRepo
+	}
+	if snippets.folderRepo != nil {
+		snippets.folderRepo = restore.folderRepo
+	}
+	if snippets.fileRepo != nil {
+		snippets.fileRepo = repository.NewSnippetFileRepository(tx)
+	}
+	if snippets.historyRepo != nil {
+		snippets.historyRepo = repository.NewHistoryRepository(tx)
+	}
+	if snippets.settingsRepo != nil {
+		snippets.settingsRepo = repository.NewSettingsRepository(tx)
+	}
+	restore.snippetSvc = &snippets
+
+	result, err := restore.importData(ctx, data, "replace", tx)
+	if err != nil {
+		return nil, err
+	}
+	if len(result.Errors) != 0 {
+		return nil, fmt.Errorf("backup replacement failed (%d restore errors): %s", len(result.Errors), result.Errors[0])
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit backup replacement: %w", err)
+	}
+	return result, nil
+}
+
+func (b *BackupService) importData(ctx context.Context, data models.BackupData, strategy string, tx *sql.Tx) (*models.ImportResult, error) {
 	result := &models.ImportResult{}
 
 	var previousFolders []models.Folder
-	if opts.Strategy == "replace" && data.Templates == nil && b.templateRepo != nil {
+	if tx != nil && data.Templates == nil && b.templateRepo != nil {
 		var err error
 		previousFolders, err = b.folderRepo.List(ctx)
 		if err != nil {
@@ -321,14 +386,17 @@ func (b *BackupService) Import(ctx context.Context, content []byte, opts models.
 	}
 
 	// Handle strategy
-	if opts.Strategy == "replace" {
-		if err := b.clearAllData(ctx); err != nil {
+	if tx != nil {
+		if err := clearAllData(ctx, tx); err != nil {
 			return nil, fmt.Errorf("failed to clear existing data: %w", err)
 		}
 	}
 
 	// Build lookup maps for existing data to avoid duplicates
-	existingTags, _ := b.tagRepo.List(ctx)
+	existingTags, err := b.tagRepo.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list existing tags: %w", err)
+	}
 	existingTagsByName := make(map[string]*models.Tag)
 	for i := range existingTags {
 		existingTagsByName[existingTags[i].Name] = &existingTags[i]
@@ -390,7 +458,7 @@ func (b *BackupService) Import(ctx context.Context, content []byte, opts models.
 				}
 			}
 		}
-		count, err := b.templateRepo.RestoreSnapshots(ctx, *data.Templates, opts.Strategy == "replace")
+		count, err := b.templateRepo.RestoreSnapshots(ctx, *data.Templates, tx != nil)
 		if err != nil {
 			return nil, fmt.Errorf("restore templates: %w", err)
 		}
@@ -418,7 +486,7 @@ func (b *BackupService) Import(ctx context.Context, content []byte, opts models.
 			}
 		}
 		key := backupKey(snippet, folderID)
-		if existingID, exists := existingItems[key]; exists && (opts.Strategy == "skip" || opts.Strategy == "merge") {
+		if existingID, exists := existingItems[key]; exists && (strategy == "skip" || strategy == "merge") {
 			snippetMap[snippet.ID] = existingID
 			continue
 		}
@@ -457,13 +525,6 @@ func (b *BackupService) Import(ctx context.Context, content []byte, opts models.
 			result.Errors = append(result.Errors, fmt.Sprintf("folder overview %s: %v", validation.TruncateForLog(folder.Name, 100), err))
 		}
 	}
-
-	b.logger.Info("backup imported",
-		"snippets", result.SnippetsImported,
-		"tags", result.TagsImported,
-		"folders", result.FoldersImported,
-		"errors", len(result.Errors),
-	)
 
 	return result, nil
 }
@@ -605,7 +666,7 @@ func (b *BackupService) createZipBackup(data models.BackupData) ([]byte, error) 
 			}
 		} else if len(s.Files) > 0 {
 			for _, f := range s.Files {
-				filename := fmt.Sprintf("snippets/%s/%s", sanitizeFilename(s.Title), f.Filename)
+				filename := fmt.Sprintf("snippets/%s/%s", sanitizeFilename(s.Title), sanitizeFilename(f.Filename))
 				w, err := zw.Create(filename)
 				if err != nil {
 					return nil, err
@@ -645,7 +706,7 @@ func (b *BackupService) createZipBackup(data models.BackupData) ([]byte, error) 
 }
 
 // clearAllData removes all snippets, tags, and folders
-func (b *BackupService) clearAllData(ctx context.Context) error {
+func clearAllData(ctx context.Context, tx *sql.Tx) error {
 	queries := []string{
 		"DELETE FROM snippet_template_origins",
 		"DELETE FROM note_capture_requests",
@@ -658,21 +719,25 @@ func (b *BackupService) clearAllData(ctx context.Context) error {
 	}
 
 	for _, q := range queries {
-		if _, err := b.db.ExecContext(ctx, q); err != nil {
-			b.logger.Warn("failed to execute clear query", "query", strings.ReplaceAll(strings.ReplaceAll(q, "\n", ""), "\r", ""), "error", err)
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("%s: %w", q, err)
 		}
 	}
 
 	return nil
 }
 
-// sanitizeFilename removes invalid characters from filename
+// sanitizeFilename removes path traversal and invalid characters from a ZIP path segment.
 func sanitizeFilename(name string) string {
-	// Replace invalid characters
-	invalid := []string{"/", "\\", ":", "*", "?", "\"", "<", ">", "|"}
-	result := name
+	result := strings.TrimSpace(name)
+	// Replace invalid characters and path separators.
+	invalid := []string{"/", "\\", ":", "*", "?", "\"", "<", ">", "|", ".."}
 	for _, c := range invalid {
 		result = strings.ReplaceAll(result, c, "_")
+	}
+	result = strings.Trim(result, ". ")
+	if result == "" {
+		result = "item"
 	}
 	// Limit length
 	if len(result) > 50 {
