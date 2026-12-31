@@ -41,7 +41,8 @@ Once installed, Snipo needs to connect to your backend:
 
 Type a title, description, filename, or text from a saved file into the snippet
 picker. Choose **Load More Matches** to see the next page. For a multi-file
-snippet, choose a file by name when opening it or inserting its contents.
+snippet, choose a file by name when opening, inserting, or updating it. A file
+update leaves the other files in place.
 
 ## Notes
 
