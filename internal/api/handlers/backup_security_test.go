@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/MohamedElashri/snipo/internal/services"
 )
 
 type spacesReader struct{}
@@ -27,6 +30,25 @@ func TestImportUploadLimit(t *testing.T) {
 		NewBackupHandler(nil, nil).Import(w, req)
 		if w.Code != http.StatusRequestEntityTooLarge {
 			t.Errorf("size %d: expected 413, got %d: %s", size, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestS3RestoreRejectsInvalidBackupKeys(t *testing.T) {
+	handler := NewBackupHandler(nil, services.NewS3SyncService(nil, nil, nil))
+	for _, body := range []string{
+		`{"key":"/backups/a.json"}`,
+		`{"key":"backups/../secret.json"}`,
+		`{"key":"backups\\secret.json"}`,
+		`{"key":"other/a.json"}`,
+		`{"key":"backups/"}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/backup/s3/restore", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.S3Restore(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("body %s: expected 400, got %d: %s", body, w.Code, w.Body.String())
 		}
 	}
 }

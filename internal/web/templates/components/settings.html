@@ -344,13 +344,14 @@
 
                     <div class="editor-field">
                         <label>Backup File</label>
-                        <input type="file" @change="backupFile = $event.target.files[0]" accept=".json,.zip,.enc">
+                        <input type="file" x-ref="backupFile" @change="backupFile = $event.target.files[0]"
+                            :disabled="backupLoading" accept=".json,.zip,.enc">
                     </div>
 
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.75rem;">
                         <div class="editor-field">
                             <label>Import Strategy</label>
-                            <select x-model="importOptions.strategy">
+                            <select x-model="importOptions.strategy" :disabled="backupLoading">
                                 <option value="merge">Merge (add new)</option>
                                 <option value="skip">Skip existing</option>
                                 <option value="replace">Replace all</option>
@@ -358,7 +359,8 @@
                         </div>
                         <div class="editor-field">
                             <label>Password (if encrypted)</label>
-                            <input type="password" x-model="importOptions.password" placeholder="Decryption password">
+                            <input type="password" x-model="importOptions.password" :disabled="backupLoading"
+                                placeholder="Decryption password">
                         </div>
                     </div>
 
@@ -368,15 +370,22 @@
                         <span x-show="backupLoading">Importing...</span>
                     </button>
 
-                    <div x-show="importResult" class="import-result"
-                        style="margin-top: 0.75rem; padding: 0.75rem; background: var(--snipo-background); border-radius: 0.375rem;">
-                        <p class="text-sm"><strong>Import Complete:</strong></p>
-                        <ul class="text-sm" style="margin: 0.375rem 0 0 1rem;">
-                            <li x-text="'Snippets: ' + (importResult?.snippets_imported || 0)"></li>
-                            <li x-text="'Tags: ' + (importResult?.tags_imported || 0)"></li>
-                            <li x-text="'Folders: ' + (importResult?.folders_imported || 0)"></li>
-                            <li x-text="'Templates: ' + (importResult?.templates_imported || 0)"></li>
+                    <div x-show="restoreResult" x-ref="backupResult" class="import-result" role="status"
+                        style="margin-top: 0.75rem; padding: 0.75rem;">
+                        <p class="text-sm"><strong x-text="restoreResult?.heading"></strong></p>
+                        <ul x-show="Object.keys(restoreResult?.counts ?? {}).length">
+                            <template x-for="(count, label) in restoreResult?.counts ?? {}" :key="label">
+                                <li x-text="label + ' - ' + count"></li>
+                            </template>
                         </ul>
+                        <ul x-show="restoreResult?.errors.length">
+                            <template x-for="(message, index) in restoreResult?.errors ?? []" :key="index">
+                                <li x-text="message"></li>
+                            </template>
+                        </ul>
+                        <p class="text-sm" x-show="restoreResult?.refreshFailed">
+                            The library could not fully refresh. Reload the page to see the restored data.
+                        </p>
                     </div>
                 </div>
 
@@ -427,7 +436,8 @@
                                             </div>
                                         </div>
                                         <div style="display: flex; gap: 0.25rem;">
-                                            <button class="btn-icon" @click="restoreFromS3(backup.key)" title="Restore">
+                                            <button class="btn-icon" @click="restoreFromS3(backup.key)"
+                                                :disabled="backupLoading" title="Restore">
                                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                                     stroke-width="2" width="14" height="14">
                                                     <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8">

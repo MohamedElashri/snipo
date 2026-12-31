@@ -4,6 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,6 +112,88 @@ func TestInvalidReplacementBackupPreservesExistingData(t *testing.T) {
 		if _, err := snippets.GetByID(ctx, original.ID); err != nil {
 			t.Errorf("invalid replacement deleted original data: %s: %v", content, err)
 		}
+	}
+}
+
+func TestReplacementBackupRollsBackOnWriteFailure(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		trigger string
+	}{
+		{
+			name: "clearing old data",
+			trigger: `CREATE TRIGGER fail_replace BEFORE DELETE ON tags
+				BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END`,
+		},
+		{
+			name: "restoring a file after clearing old data",
+			trigger: `CREATE TRIGGER fail_replace BEFORE INSERT ON snippet_files
+				WHEN NEW.filename = 'reject.txt' BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, snippets := backupFixture(t)
+			svc.db.SetMaxOpenConns(1)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			original, err := snippets.Create(ctx, &models.SnippetInput{
+				Title: "Original", Tags: []string{"original-tag"},
+				Files: []models.SnippetFileInput{{Filename: "keep.txt", Content: "Keep me"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.db.ExecContext(ctx, tt.trigger); err != nil {
+				t.Fatal(err)
+			}
+			content := []byte(`{"version":"1.0","tags":[{"id":1,"name":"new-tag"}],"snippets":[
+				{"title":"Valid first item","content":"first"},
+				{"title":"Item with file","files":[{"filename":"reject.txt","content":"second"}]}]}`)
+			result, err := svc.Import(ctx, content, models.ImportOptions{Strategy: "replace"})
+			if err == nil || !strings.Contains(err.Error(), "fixture write failure") || result != nil {
+				t.Fatalf("replacement result = %+v, %v; want write failure", result, err)
+			}
+			kept, err := snippets.GetByID(ctx, original.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(kept.Files) != 1 || kept.Files[0].Content != "Keep me" || len(kept.Tags) != 1 || kept.Tags[0].Name != "original-tag" {
+				t.Fatalf("original relationships changed: files = %+v, tags = %+v", kept.Files, kept.Tags)
+			}
+			listed, err := snippets.List(ctx, models.SnippetFilter{Page: 1, Limit: 10})
+			if err != nil || len(listed.Data) != 1 || listed.Data[0].ID != original.ID {
+				t.Fatalf("replacement was partially committed: %+v, %v", listed, err)
+			}
+			tags, err := svc.tagRepo.List(ctx)
+			if err != nil || len(tags) != 1 || tags[0].Name != "original-tag" {
+				t.Fatalf("replacement tags were partially committed: %+v, %v", tags, err)
+			}
+		})
+	}
+}
+
+func TestReplacementBackupKeepsFilesFromAnInstanceWithAHigherLimit(t *testing.T) {
+	svc, snippets := backupFixture(t)
+	snippets.WithMaxFiles(1)
+	ctx := context.Background()
+	content := []byte(`{"version":"1.0","snippets":[{"title":"Two files","files":[
+		{"filename":"first.txt","content":"first"},{"filename":"second.txt","content":"second"}]}]}`)
+	if result, err := svc.Import(ctx, content, models.ImportOptions{Strategy: "replace"}); err != nil || result.SnippetsImported != 1 {
+		t.Fatalf("replacement result = %+v, %v", result, err)
+	}
+	listed, err := snippets.List(ctx, models.SnippetFilter{Page: 1, Limit: 10})
+	if err != nil || len(listed.Data) != 1 || len(listed.Data[0].Files) != 2 || listed.Data[0].Files[1].Content != "second" {
+		t.Fatalf("replacement dropped files: %+v, %v", listed, err)
+	}
+	snippet := listed.Data[0]
+	input := backupSnippetInput(snippet)
+	for i, file := range snippet.Files {
+		input.Files[i].ID = file.ID
+	}
+	input.Files[1].Content = "edited second file"
+	updated, err := snippets.Update(ctx, snippet.ID, input)
+	if err != nil || len(updated.Files) != 2 || updated.Files[0].Content != "first" || updated.Files[1].Content != "edited second file" {
+		t.Fatalf("edit after replacement = %+v, %v", updated, err)
 	}
 }
 
@@ -265,5 +350,133 @@ func TestBackupRestorePreservesNestedFoldersAndExpiration(t *testing.T) {
 		if parent.Name != wantParent {
 			t.Fatalf("%s parent = %s, want %s", snippet.Title, parent.Name, wantParent)
 		}
+	}
+}
+
+func TestZipExportSanitizesPathTraversalFilenames(t *testing.T) {
+	svc := &BackupService{}
+	data := models.BackupData{
+		Version: BackupVersion,
+		Snippets: []models.Snippet{
+			{
+				ID:       "id-1",
+				Title:    "../../outside",
+				Language: "plaintext",
+				Files: []models.SnippetFile{
+					{Filename: "../../etc/evil.txt", Content: "x"},
+					{Filename: "..", Content: "y"},
+				},
+			},
+		},
+	}
+	raw, err := svc.createZipBackup(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		if strings.Contains(f.Name, "..") || strings.Contains(f.Name, "\\") || strings.HasPrefix(f.Name, "/") {
+			t.Fatalf("unsafe ZIP entry name: %q", f.Name)
+		}
+	}
+}
+
+func TestValidateRejectsTraversalFilenames(t *testing.T) {
+	svc, _ := backupFixture(t)
+	bad := []string{"../evil.txt", "sub/file.txt", `sub\file.txt`, "..", "."}
+	for _, name := range bad {
+		content, err := json.Marshal(models.BackupData{
+			Version: BackupVersion,
+			Snippets: []models.Snippet{
+				{Title: "S", Language: "plaintext", Files: []models.SnippetFile{{Filename: name, Content: "x"}}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Import(context.Background(), content, models.ImportOptions{Strategy: "replace"}); err == nil {
+			t.Fatalf("expected filename %q to be rejected on replacement import", name)
+		}
+	}
+}
+
+func TestBackupEncryptionV2AndLegacyDecrypt(t *testing.T) {
+	svc := &BackupService{encryptionSalt: "legacy-salt"}
+	plaintext := []byte(`{"version":"1.0","snippets":[]}`)
+	password := "strong-backup-password"
+
+	ct1, err := svc.encrypt(plaintext, password)
+	if err != nil {
+		t.Fatalf("encrypt #1 failed: %v", err)
+	}
+	ct2, err := svc.encrypt(plaintext, password)
+	if err != nil {
+		t.Fatalf("encrypt #2 failed: %v", err)
+	}
+
+	if !bytes.HasPrefix(ct1, []byte(backupEncMagicV2)) || !bytes.HasPrefix(ct2, []byte(backupEncMagicV2)) {
+		t.Fatal("expected v2 magic header on encrypted backups")
+	}
+	salt1 := ct1[len(backupEncMagicV2) : len(backupEncMagicV2)+backupEncSaltLen]
+	salt2 := ct2[len(backupEncMagicV2) : len(backupEncMagicV2)+backupEncSaltLen]
+	if bytes.Equal(salt1, salt2) {
+		t.Fatal("expected distinct random salts for identical plaintext and password")
+	}
+	if bytes.Equal(ct1, ct2) {
+		t.Fatal("expected distinct ciphertexts for identical plaintext and password")
+	}
+
+	// Decrypt works even when configured encryptionSalt changes.
+	otherSaltSvc := &BackupService{encryptionSalt: "completely-different-salt"}
+	got, err := otherSaltSvc.decrypt(ct1, password)
+	if err != nil {
+		t.Fatalf("v2 decrypt with different configured salt failed: %v", err)
+	}
+	if !bytes.Equal(got, plaintext) {
+		t.Fatalf("decrypted plaintext = %q, want %q", got, plaintext)
+	}
+
+	// Wrong password fails.
+	if _, err := svc.decrypt(ct1, "wrong-password"); err == nil {
+		t.Fatal("expected decryption with wrong password to fail")
+	}
+
+	// Tampered header fails AAD verification.
+	tampered := append([]byte(nil), ct1...)
+	tampered[len(backupEncMagicV2)] ^= 0x01
+	if _, err := svc.decrypt(tampered, password); err == nil {
+		t.Fatal("expected decryption with tampered salt header to fail")
+	}
+
+	// Truncated v2 payload fails cleanly.
+	if _, err := svc.decrypt([]byte(backupEncMagicV2+"short"), password); err == nil {
+		t.Fatal("expected decryption of truncated v2 payload to fail")
+	}
+
+	// Legacy v1 backup encrypted with configured salt + 100k iterations still decrypts.
+	legacyKey := svc.deriveKey(password)
+	block, err := aes.NewCipher(legacyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		t.Fatal(err)
+	}
+	legacyCT := gcm.Seal(nonce, nonce, plaintext, nil)
+
+	legacyGot, err := svc.decrypt(legacyCT, password)
+	if err != nil {
+		t.Fatalf("legacy decrypt failed: %v", err)
+	}
+	if !bytes.Equal(legacyGot, plaintext) {
+		t.Fatalf("legacy decrypted plaintext = %q, want %q", legacyGot, plaintext)
 	}
 }
