@@ -22,9 +22,12 @@ export class SnipoHoverProvider implements vscode.HoverProvider {
         }
 
         const markdown = new vscode.MarkdownString();
-        markdown.appendMarkdown(`**Snipo Snippet:** ${snippet.title}\n\n`);
+        markdown.appendMarkdown('**Snipo Snippet:** ');
+        markdown.appendText(snippet.title);
+        markdown.appendMarkdown('\n\n');
         if (snippet.description) {
-            markdown.appendMarkdown(`${snippet.description}\n\n`);
+            markdown.appendText(snippet.description);
+            markdown.appendMarkdown('\n\n');
         }
         markdown.appendCodeblock(snippet.content, snippet.language || 'plaintext');
         
