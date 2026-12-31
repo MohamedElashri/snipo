@@ -63,7 +63,7 @@ function openSaveDialog(data, tab) {
         const id = crypto.randomUUID();
         const key = draftPrefix + id;
         const url = savePage() + '?draft=' + id;
-        const record = { url, tab, data: { ...data, sourceURL: tab.url || 'unknown', pageTitle: tab.title || '' } };
+        const record = { url, tab, data: { ...data, sourceURL: sanitizeSourceURL(tab.url) || 'unknown', pageTitle: tab.title || '' } };
         await chrome.storage.session.set({ [key]: record });
         try {
             try {
@@ -109,6 +109,13 @@ chrome.windows?.onRemoved.addListener(windowId => removeSaveDrafts(record => rec
 chrome.tabs.onRemoved?.addListener(tabId => removeSaveDrafts(record => record.dialogTabId === tabId));
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.action === 'getConfigurationStatus') {
+        if (sender.id !== chrome.runtime.id) return;
+        chrome.storage.sync.get(['instanceUrl', 'apiKey'])
+            .then(config => sendResponse({ configured: Boolean(config.instanceUrl?.trim() && config.apiKey?.trim()) }))
+            .catch(() => sendResponse({ configured: false }));
+        return true;
+    }
     if (request.action === 'openSaveDialog') {
         if (sender.id !== chrome.runtime.id || !sender.tab) return;
         openSaveDialog({ code: request.code, language: request.language, title: request.title }, sender.tab)
@@ -230,6 +237,15 @@ async function withClient(action) {
     }
 }
 
+function sanitizeSourceURL(rawURL) {
+    let source;
+    try { source = new URL(rawURL); } catch { return ''; }
+    if (!['http:', 'https:'].includes(source.protocol)) return '';
+    source.username = '';
+    source.password = '';
+    return source.href;
+}
+
 function formatNoteCapture({ code, language, sourceURL }, format = 'markdown') {
     if (typeof code !== 'string' || !code.trim()) throw new Error('Capture text cannot be empty');
     let capture = code;
@@ -239,12 +255,9 @@ function formatNoteCapture({ code, language, sourceURL }, format = 'markdown') {
         const fence = '~'.repeat(length);
         capture = fence + language + '\n' + code + (code.endsWith('\n') ? '' : '\n') + fence;
     }
-    let source;
-    try { source = new URL(sourceURL); } catch { return capture; }
-    if (!['http:', 'https:'].includes(source.protocol)) return capture;
-    source.username = '';
-    source.password = '';
-    const link = source.href.replaceAll('<', '%3C').replaceAll('>', '%3E');
+    const safeSource = sanitizeSourceURL(sourceURL);
+    if (!safeSource) return capture;
+    const link = safeSource.replaceAll('<', '%3C').replaceAll('>', '%3E');
     return capture + (format === 'markdown' ? '\n\n[Source](<' + link + '>)' : '\n\nSource: ' + link);
 }
 
@@ -268,9 +281,10 @@ async function saveSnippet(code, tab, language = "plaintext", title = null, fold
     try {
         const client = await getClient();
 
-        const urlStr = tab && tab.url ? tab.url : "unknown";
+        const safeUrl = tab && tab.url ? sanitizeSourceURL(tab.url) : '';
+        const urlStr = safeUrl || "unknown";
         let hostStr = "unknown";
-        try { if (tab && tab.url) hostStr = new URL(tab.url).hostname; } catch(e) {}
+        try { if (safeUrl) hostStr = new URL(safeUrl).hostname; } catch(e) {}
 
         const finalTitle = title || `Snippet from ${hostStr}`;
         const finalDesc = description ?? `Saved from ${urlStr}`;
