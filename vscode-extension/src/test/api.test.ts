@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import * as sinon from 'sinon';
-import { api, SnipoAPI } from '../api';
+import { api, SnipoAPI, Snippet } from '../api';
 
 suite('SnipoAPI Test Suite', () => {
     vscode.window.showInformationMessage('Start all API tests.');
@@ -73,21 +73,63 @@ suite('SnipoAPI Test Suite', () => {
         fetchStub.rejects(cancelError);
 
         const abortController = new AbortController();
-        const searchPromise = api.searchSnippets('test', abortController.signal);
+        const searchPromise = api.searchSnippets('test', 1, abortController.signal);
         
         abortController.abort();
         
-        const snippets = await searchPromise;
-        // Aborted requests should return empty array based on our catch block
-        assert.deepStrictEqual(snippets, []);
+        assert.strictEqual(await searchPromise, null);
+        assert.ok(fetchStub.firstCall.args[1].signal.aborted);
     });
+
+    test('search requests a single paginated summary page with the requested kind', async () => {
+        const hit = { id: 'later-match', is_summary: true, preview_filename: 'health.sh' };
+        fetchStub.resolves({
+            ok: true, status: 200, json: async () => ({ data: [hit], pagination: { totalPages: 3 } }),
+        });
+        assert.deepStrictEqual(await api.searchSnippets('health', 2, undefined, 'note'), { items: [hit], hasMore: true });
+        assert.ok(fetchStub.calledOnce);
+        const url = new URL(fetchStub.firstCall.args[0]);
+        assert.strictEqual(url.pathname, '/api/v1/snippets');
+        assert.deepStrictEqual(Object.fromEntries(url.searchParams), {
+            q: 'health', kind: 'note', page: '2', limit: '20', view: 'summary',
+        });
+    });
+
     test('native fetch offline errors use the cached search results', async () => {
-        const cached=[{id:'cached',title:'Offline example',description:'',content:'code',language:'plaintext'}];
+        const cached = [{ id: 'cached', title: 'Offline example', description: '', content: '', language: 'plaintext',
+            files: [{ filename: 'second.txt', content: 'secondary file content' }] }];
         const state = (api as any).context.globalState;
         sinon.stub(state,'get').returns(cached);
         fetchStub.rejects(new TypeError('fetch failed'));
-        const results = await api.searchSnippets('Offline');
-        assert.strictEqual(results[0]?.id,'cached');
+        const results = await api.searchSnippets('Offline secondary');
+        assert.strictEqual(results?.items[0]?.id, 'cached');
+    });
+
+    test('detail reads can fall back to a selected file bundle only when offline', async () => {
+        const selected: Snippet = {
+            id: 'offline', title: 'Cached bundle', description: '', content: 'first', language: 'plaintext',
+            is_public: false, is_favorite: false,
+            files: [{ id: 1, filename: 'first.txt', content: 'first', language: 'plaintext' }],
+        };
+        fetchStub.rejects(new TypeError('fetch failed'));
+        assert.deepStrictEqual(await api.getSnippet(selected.id, { offlineFallback: selected }), selected);
+        assert.strictEqual(await api.getSnippet(selected.id, { offlineFallback: false }), null);
+        fetchStub.resolves({ ok: false, status: 404, json: async () => ({}) });
+        assert.strictEqual(await api.getSnippet(selected.id, { offlineFallback: selected }), null);
+    });
+
+    test('a summary never supplies a file body when detail is unavailable', async () => {
+        const full: Snippet = {
+            id: 'summary', kind: 'note', title: 'Cached note', description: '', content: 'Actual note body', language: 'markdown',
+            is_public: false, is_favorite: false,
+        };
+        const summary = { ...full, is_summary: true, content: '', files: [{ id: 1, filename: 'note.md', content: '', language: 'markdown' }] };
+        const cache = sinon.stub((api as any).context.globalState, 'get').returns(undefined);
+        fetchStub.rejects(new TypeError('fetch failed'));
+        assert.strictEqual(await api.getSnippet(summary.id, { offlineFallback: summary }), null);
+
+        cache.callsFake(key => String(key).includes('note_snippets_all_undefined') ? [full] : undefined);
+        assert.deepStrictEqual(await api.getSnippet(summary.id, { offlineFallback: summary }), full);
     });
 
     test('successful writes refresh all sidebar lists',async()=>{

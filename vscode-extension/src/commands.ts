@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { api, Snippet, configuredServerURL } from './api';
+import { api, Snippet, PickerSnippet, configuredServerURL } from './api';
 
 const ALLOWED_LANGUAGES = [
     "tex", "bibtex", "cuda", "plaintext", "javascript", "typescript", "python", "go", "rust", "java", "c", "cpp", "csharp",
@@ -37,73 +37,80 @@ function detectLanguage(vscodeLang: string): string {
     return mappings[lang] || 'plaintext';
 }
 
-async function showDynamicSnippetPicker(placeHolder: string, kind?: 'note'): Promise<Snippet | undefined> {
+type SnippetPickerItem = vscode.QuickPickItem & { snippet?: PickerSnippet; nextPage?: number };
+
+function pickerDetail(snippet: PickerSnippet, query: string): string {
+    if (!query) return snippet.description;
+    const terms = query.toLowerCase().split(/\s+/);
+    const matchingFile = snippet.files?.find(file => terms.every(term => file.filename.toLowerCase().includes(term)));
+    const filename = matchingFile?.filename ?? snippet.preview_filename;
+    const preview = filename === snippet.preview_filename ? snippet.preview?.split(/\r?\n/, 1)[0]?.trim() : undefined;
+    return [filename, preview].filter(Boolean).join(' - ') || snippet.description;
+}
+
+async function showDynamicSnippetPicker(placeHolder: string, kind?: 'note'): Promise<PickerSnippet | undefined> {
     return new Promise((resolve) => {
         let searchTimeout: NodeJS.Timeout | undefined;
         let searchAbortController: AbortController | undefined;
         let generation = 0;
         let disposed = false;
-        const quickPick = vscode.window.createQuickPick<vscode.QuickPickItem & { snippet?: Snippet }>();
+        let query = '';
+        let shown: SnippetPickerItem[] = [];
+        const quickPick = vscode.window.createQuickPick<SnippetPickerItem>();
         quickPick.placeholder = placeHolder;
         quickPick.matchOnDescription = true;
         quickPick.matchOnDetail = true;
 
-        const loadItems = () => kind === 'note' ? api.getSnippets('', undefined, undefined, undefined, kind) : api.getSnippets();
         const icon = kind === 'note' ? 'note' : 'code';
 
-        // Initial load
-        quickPick.busy = true;
-        loadItems().then(snippets => {
-            if (disposed || generation !== 0) return;
+        const loadPage = async (term: string, page: number, request: number) => {
+            const controller = new AbortController();
+            searchAbortController = controller;
+            quickPick.busy = true;
             try {
-                quickPick.items = snippets.map(s => ({
-                    label: `$(${icon}) ${s.title}`,
-                    description: s.language,
-                    detail: s.description,
-                    snippet: s
-                }));
-            } catch (e) {
-                // Ignore if quickPick is disposed
+                const result = term ? await api.searchSnippets(term, page, controller.signal, kind) : {
+                    items: await api.getSnippets('', undefined, undefined, undefined, kind, controller.signal), hasMore: false,
+                };
+                if (!result || disposed || request !== generation) return;
+
+                const existing = new Set(shown.map(item => item.snippet?.id));
+                shown = shown.concat(result.items.filter(snippet => !existing.has(snippet.id)).map(snippet => ({
+                    label: `$(${icon}) ${snippet.title}`,
+                    description: snippet.language,
+                    detail: pickerDetail(snippet, term),
+                    alwaysShow: Boolean(term),
+                    snippet,
+                })));
+                quickPick.items = result.hasMore
+                    ? [...shown, { label: 'Load More Matches', alwaysShow: true, nextPage: page + 1 }]
+                    : shown;
+            } catch (error) {
+                if (!disposed && request === generation) console.error('Failed to load snippets', error);
             } finally {
-                quickPick.busy = false;
+                if (!disposed && request === generation) quickPick.busy = false;
             }
-        }).catch(e => {
-            console.error('Failed to load snippets', e);
-            if (!disposed && generation === 0) quickPick.busy = false;
-        });
+        };
 
         quickPick.onDidChangeValue(value => {
             const request = ++generation;
-            if (searchTimeout) {
-                clearTimeout(searchTimeout);
-            }
-            if (searchAbortController) {
-                searchAbortController.abort();
-            }
-            
+            if (searchTimeout) clearTimeout(searchTimeout);
+            searchAbortController?.abort();
+            query = value.trim();
+            shown = [];
+            quickPick.items = [];
             quickPick.busy = true;
-            searchTimeout = setTimeout(async () => {
-                searchAbortController = new AbortController();
-                try {
-                    const snippets = value ? await api.searchSnippets(value, searchAbortController.signal, kind) : await loadItems();
-                    if (disposed || request !== generation) return;
-                    quickPick.items = snippets.map(s => ({
-                        label: `$(${icon}) ${s.title}`,
-                        description: s.language,
-                        detail: s.description,
-                        snippet: s
-                    }));
-                } catch (e) {
-                    // Ignore errors, handled in API
-                } finally {
-                    if (!disposed && request === generation) quickPick.busy = false;
-                }
-            }, 300); // 300ms debounce
+            searchTimeout = setTimeout(() => { void loadPage(query, 1, request); }, 300);
         });
 
         quickPick.onDidAccept(() => {
+            if (quickPick.busy || disposed) return;
             const selected = quickPick.selectedItems[0];
-            resolve(selected?.snippet);
+            if (selected?.nextPage) {
+                void loadPage(query, selected.nextPage, generation);
+                return;
+            }
+            if (!selected?.snippet) return;
+            resolve(selected.snippet);
             quickPick.hide();
         });
 
@@ -111,13 +118,38 @@ async function showDynamicSnippetPicker(placeHolder: string, kind?: 'note'): Pro
             disposed = true;
             generation++;
             if (searchTimeout) clearTimeout(searchTimeout);
-            if (searchAbortController) searchAbortController.abort();
+            searchAbortController?.abort();
             resolve(undefined);
             quickPick.dispose();
         });
 
+        void loadPage('', 1, generation);
         quickPick.show();
     });
+}
+
+async function selectSavedFile(snippet: Snippet, placeHolder: string): Promise<{ id?: number; language: string; content: string } | undefined> {
+    const files = snippet.kind === 'note' ? [] : snippet.files ?? [];
+    if (files.length === 0) return { content: snippet.content, language: snippet.language };
+    if (files.length === 1) return files[0];
+
+    const choice = await vscode.window.showQuickPick(files.map(file => ({
+        label: file.filename, description: file.language, file,
+    })), { placeHolder });
+    return choice?.file;
+}
+
+async function insertSavedSnippet(snippet: Snippet, editor: vscode.TextEditor, server: string, selection?: vscode.Selection) {
+    if (server !== configuredServerURL()) return;
+    const current = await api.getSnippet(snippet.id, { offlineFallback: snippet });
+    if (!current || current.deleted_at) {
+        vscode.window.showErrorMessage('Could not load the snippet.');
+        return;
+    }
+    const file = await selectSavedFile(current, 'Choose a saved file to insert');
+    if (file && editor === vscode.window.activeTextEditor && server === configuredServerURL()) {
+        await editor.insertSnippet(new vscode.SnippetString().appendText(file.content || ''), selection);
+    }
 }
 
 export async function searchAndInsertSnippet() {
@@ -126,13 +158,10 @@ export async function searchAndInsertSnippet() {
         return;
     }
 
+    const server = configuredServerURL();
     const snippet = await showDynamicSnippetPicker('Search and select a snippet to insert');
-    if (snippet) {
-        const editor = vscode.window.activeTextEditor;
-        if (editor) {
-            editor.insertSnippet(new vscode.SnippetString().appendText(snippet.content || ''));
-        }
-    }
+    const editor = vscode.window.activeTextEditor;
+    if (snippet && editor) await insertSavedSnippet(snippet, editor, server);
 }
 
 export async function saveSelectedSnippet(document?: vscode.TextDocument) {
@@ -209,16 +238,14 @@ export async function replaceWithTemplate() {
         return;
     }
 
+    const server = configuredServerURL();
     const snippet = await showDynamicSnippetPicker('Select a template to replace selection');
-    if (snippet) {
-        const currentEditor = vscode.window.activeTextEditor;
-        if (!currentEditor) {
-            vscode.window.showWarningMessage('Editor was closed or changed. Cannot replace text.');
-            return;
-        }
-        const selection = currentEditor.selection;
-        currentEditor.insertSnippet(new vscode.SnippetString().appendText(snippet.content || ''), selection);
+    if (!snippet) return;
+    if (editor !== vscode.window.activeTextEditor) {
+        vscode.window.showWarningMessage('Editor was closed or changed. Cannot replace text.');
+        return;
     }
+    await insertSavedSnippet(snippet, editor, server, editor.selection);
 }
 
 export async function openInSnipo(arg?: any) {
@@ -376,6 +403,7 @@ export async function openInVSCode(arg?: any) {
         return;
     }
     
+    const server = configuredServerURL();
     let snippet: Snippet | undefined;
     
     if (arg && arg.snippet) {
@@ -388,23 +416,20 @@ export async function openInVSCode(arg?: any) {
         snippet = await showDynamicSnippetPicker('Select a snippet to open');
     }
 
-    if (snippet) {
-        const server = configuredServerURL();
-        const current = await api.getSnippet(snippet.id);
-        if (!current) {
-            vscode.window.showErrorMessage('Could not load the snippet. Nothing was opened.');
-            return;
-        }
-        snippet = current;
-        const doc = await vscode.workspace.openTextDocument({
-            language: snippet.language || 'plaintext',
-            content: snippet.content || ''
-        });
-        if (snippet.kind === 'note') {
-            noteDocuments.set(doc.uri.toString(), { note: snippet, server, saving: false });
-        }
-        await vscode.window.showTextDocument(doc);
+    if (!snippet || server !== configuredServerURL()) return;
+    const current = await api.getSnippet(snippet.id, { offlineFallback: snippet });
+    if (!current || current.deleted_at) {
+        vscode.window.showErrorMessage('Could not load the snippet.');
+        return;
     }
+    const file = await selectSavedFile(current, 'Choose a saved file to open');
+    if (!file || server !== configuredServerURL()) return;
+    const language = ['bash', 'shell'].includes(file.language) ? 'shellscript' : file.language || 'plaintext';
+    const doc = await vscode.workspace.openTextDocument({ language, content: file.content || '' });
+    if (current.kind === 'note') {
+        noteDocuments.set(doc.uri.toString(), { note: current, server, saving: false });
+    }
+    await vscode.window.showTextDocument(doc);
 }
 
 
@@ -440,8 +465,9 @@ export async function browseNotes() {
         vscode.window.showErrorMessage('Configure Snipo to browse notes.');
         return;
     }
+    const server = configuredServerURL();
     const note = await showDynamicSnippetPicker('Search Snipo notes', 'note');
-    if (note) await openInVSCode(note);
+    if (note && server === configuredServerURL()) await openInVSCode(note);
 }
 
 export function forgetNoteDocument(document: vscode.TextDocument) {
