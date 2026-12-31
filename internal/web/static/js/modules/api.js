@@ -56,7 +56,19 @@ export const api = {
       return null;
     }
     if (response.status === 204) return null;
-    
+
+    const contentType = response.headers?.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      if (response.ok) return null;
+      const text = (await response.text()).trim();
+      return {
+        error: {
+          code: response.status === 404 ? 'NOT_FOUND' : 'HTTP_ERROR',
+          message: text || `Request failed with status ${response.status}`
+        }
+      };
+    }
+
     const json = await response.json();
     
     // Handle error responses: { error: { code, message, details } }

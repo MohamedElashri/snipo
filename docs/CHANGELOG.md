@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Web API client:** Handle non-JSON error responses (such as plain-text 404s
+  when API tokens or backup features are disabled) without throwing JSON parse
+  errors, and keep Settings state valid.
 - **Backups:** Require confirmation for replacement restores, preserve the
   current library if replacement fails, and show counts and partial errors for
   local and S3 restores.
