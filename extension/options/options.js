@@ -65,7 +65,13 @@ async function verifyConnection(instanceUrl, apiKey) {
         });
 
         if (response.ok) {
-            return true;
+            try {
+                const result = await response.json();
+                if (Array.isArray(result?.data)) return true;
+            } catch (error) {
+                if (error.name !== 'SyntaxError') throw error;
+            }
+            throw new Error('The server did not return a Snipo snippet list. Check the Instance URL and any configured subpath.');
         } else {
             let errorMsg = 'Connection failed.';
             if (response.status === 401 || response.status === 403) {

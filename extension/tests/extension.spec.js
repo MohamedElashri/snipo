@@ -186,6 +186,33 @@ test('configuration saves normalized connection fields',async({page,context,exte
   await expect.poll(()=>bg.evaluate(async()=>chrome.storage.sync.get(['instanceUrl','apiKey']))).toEqual({instanceUrl:'https://snipo.test',apiKey:'pasted-token'});
 });
 
+for (const [name, contentType, body] of [
+  ['HTML', 'text/html', '<title>Another application</title>'],
+  ['malformed JSON', 'application/json', '{"data": ['],
+  ['the wrong response shape', 'application/json', '{"data": {"items": []}}'],
+]) {
+  test(`connection check rejects ${name} served with HTTP 200`, async ({ page, context, extensionId }) => {
+    const background = context.serviceWorkers().find(worker => worker.url().includes(extensionId));
+    const endpoint = 'https://snipo.test/library/api/v1/snippets?limit=1';
+    await page.route(endpoint, route => route.fulfill({ contentType, body }));
+    await page.goto(`chrome-extension://${extensionId}/options/options.html`);
+    await expect(page.locator('#connection-text')).toHaveText('Not Configured');
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('#instanceUrl').fill('https://snipo.test/library');
+    await page.locator('#apiKey').fill('fixture-value');
+
+    for (const selector of ['#test-btn', '#save-btn']) {
+      const request = page.waitForResponse(endpoint);
+      const button = page.locator(selector);
+      await button.click();
+      await request;
+      await expect(button).toBeEnabled();
+      await expect(page.locator('#status')).toContainText('The server did not return a Snipo snippet list.');
+    }
+    expect(await background.evaluate(async () => (await chrome.storage.sync.get('instanceUrl')).instanceUrl)).toBeUndefined();
+  });
+}
+
 test('connection checks never forward API keys through redirects',async({page,extensionId})=>{
   let forwarded=0;
   await page.route('https://snipo.test/**',r=>r.fulfill({status:307,headers:{location:'https://receiver.test/sink'}}));

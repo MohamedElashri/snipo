@@ -23,6 +23,9 @@ For local development, follow [Build](#build), then load
    your Snipo server when prompted.
 5. Save.
 
+The connection check verifies that the extension can read the library. Saving
+captures requires a token with `write` permission.
+
 Use HTTPS when the browser and Snipo communicate over a network. The token is a
 credential with create, update, and delete access; do not use an admin token.
 
