@@ -112,7 +112,7 @@ func SecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// Logger logs HTTP requests with request ID
+// Logger logs HTTP requests at debug level and server errors at error level.
 func Logger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -123,16 +123,16 @@ func Logger(logger *slog.Logger) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(wrapped, r)
 
-			duration := time.Since(start)
+			level := slog.LevelDebug
+			if wrapped.statusCode >= http.StatusInternalServerError {
+				level = slog.LevelError
+			}
 
-			// Get request ID from context
-			requestID := GetRequestID(r.Context())
-
-			logger.Info("request",
-				"request_id", requestID,
+			logger.Log(r.Context(), level, "request",
+				"request_id", GetRequestID(r.Context()),
 				"method", r.Method,
 				"status", wrapped.statusCode,
-				"duration", duration,
+				"duration", time.Since(start),
 			)
 		})
 	}
@@ -141,11 +141,21 @@ func Logger(logger *slog.Logger) func(http.Handler) http.Handler {
 // responseWriter wraps http.ResponseWriter to capture status code
 type responseWriter struct {
 	http.ResponseWriter
-	statusCode int
+	statusCode  int
+	wroteHeader bool
+}
+
+func (rw *responseWriter) Write(b []byte) (int, error) {
+	// The underlying writer sends an implicit 200 if no final header was sent.
+	rw.wroteHeader = true
+	return rw.ResponseWriter.Write(b)
 }
 
 func (rw *responseWriter) WriteHeader(code int) {
-	rw.statusCode = code
+	if !rw.wroteHeader && (code >= http.StatusOK || code == http.StatusSwitchingProtocols) {
+		rw.statusCode = code
+		rw.wroteHeader = true
+	}
 	rw.ResponseWriter.WriteHeader(code)
 }
 

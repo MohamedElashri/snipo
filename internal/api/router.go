@@ -39,11 +39,7 @@ type RouterConfig struct {
 func NewRouter(cfg RouterConfig) http.Handler {
 	r := NewNativeRouter()
 
-	// Global middleware (order matters!)
-	r.Use(middleware.RequestID)            // Generate request IDs first
-	r.Use(middleware.Recovery(cfg.Logger)) // Catch panics
-	r.Use(middleware.Logger(cfg.Logger))   // Log requests (includes request ID)
-	r.Use(middleware.SecurityHeaders)      // Security headers (includes X-API-Version)
+	r.Use(middleware.SecurityHeaders) // Security headers (includes X-API-Version)
 
 	// Use configured CORS
 	allowedOrigins := []string{"*"} // default
@@ -380,13 +376,17 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	}
 
 	// If base path is configured, mount everything under it
+	var handler http.Handler = r
 	if cfg.BasePath != "" {
 		baseRouter := NewNativeRouter()
 		baseRouter.Mount(cfg.BasePath, r)
-		return baseRouter
+		handler = baseRouter
 	}
 
-	return r
+	// Wrap the router so unmatched paths also receive request IDs and logging.
+	handler = middleware.Logger(cfg.Logger)(handler)
+	handler = middleware.Recovery(cfg.Logger)(handler)
+	return middleware.RequestID(handler)
 }
 
 // deriveHMACKey derives a domain-separated HMAC key from the session secret.

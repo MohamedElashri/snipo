@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Remove unconditional router traces. Log routine HTTP requests at debug level
+  and 5xx responses at error level. Set `SNIPO_LOG_LEVEL=debug` to see every
+  request, including unmatched routes.
+- Read the log level, log format, and base path from `.env` in Docker Compose.
+
+### Fixed
+
+- Make `snipo health` probe the configured host, port, and base path.
+- Correct the Nginx subpath example and the hardened image tag and user in the
+  deployment guide.
+
 ## [2.2.9] - 2026-12-25
 
 ### Changed
