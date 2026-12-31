@@ -55,7 +55,11 @@ func TestNoteCaptureHTTPPermissionsAndHistory(t *testing.T) {
 	if _, err := db.ExecContext(ctx, "UPDATE settings SET history_enabled = 1 WHERE id = 1"); err != nil {
 		t.Fatal(err)
 	}
-	created := call(http.MethodPost, "", writeToken, `{"title":"Runbook","language":"markdown","content":"# Notes"}`, http.StatusCreated)
+	folder, err := repository.NewFolderRepository(db).Create(ctx, &models.FolderInput{Name: "Capture folder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := call(http.MethodPost, "", writeToken, fmt.Sprintf(`{"title":"Runbook","language":"markdown","content":"# Notes","folder_id":%d}`, folder.ID), http.StatusCreated)
 	var snippet struct {
 		Data models.Snippet
 	}
@@ -71,6 +75,9 @@ func TestNoteCaptureHTTPPermissionsAndHistory(t *testing.T) {
 	}
 	if err := json.Unmarshal(list.Body.Bytes(), &picks); err != nil || len(picks.Data.Targets) != 1 || picks.Data.Targets[0].SnippetID != snippet.Data.ID {
 		t.Fatalf("listed notes: %+v, %v", picks, err)
+	}
+	if got := picks.Data.Targets[0].FolderPath; got != "Capture folder" {
+		t.Fatalf("capture target folder = %q, want %q", got, "Capture folder")
 	}
 	call(http.MethodPost, id+"/append", readToken, `{"content":"denied"}`, http.StatusForbidden)
 	call(http.MethodPost, id+"/append", writeToken, `{"content":"  "}`, http.StatusBadRequest)

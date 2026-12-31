@@ -126,7 +126,8 @@ tags. **Convert to snippet** changes it back. Download a note as Markdown or
 plain text from the same menu.
 
 The browser save dialog can create a note or append a selection and its source
-link to an existing private note. In VS Code, use the **Notes** view and
+link to an existing private note. Folder paths distinguish destinations with
+the same title. In VS Code, use the **Notes** view and
 **Snipo: Save Note**. In the terminal, use **Tab** to switch to Notes and **n**
 to create a note.
 

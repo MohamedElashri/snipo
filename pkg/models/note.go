@@ -19,12 +19,13 @@ type NoteAppendInput struct {
 }
 
 type NoteTarget struct {
-	Kind      string `json:"kind"`
-	Language  string `json:"language"`
-	SnippetID string `json:"snippet_id"`
-	Title     string `json:"title"`
-	FileID    int64  `json:"file_id,omitempty"`
-	Filename  string `json:"filename,omitempty"`
+	Kind       string `json:"kind"`
+	Language   string `json:"language"`
+	SnippetID  string `json:"snippet_id"`
+	Title      string `json:"title"`
+	FileID     int64  `json:"file_id,omitempty"`
+	Filename   string `json:"filename,omitempty"`
+	FolderPath string `json:"folder_path,omitempty"`
 }
 
 type NoteTargets struct {

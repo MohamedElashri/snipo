@@ -2056,6 +2056,9 @@ paths:
                               description: Omitted for Markdown snippets without a file list.
                             filename:
                               type: string
+                            folder_path:
+                              type: string
+                              description: Full folder path for display. Omitted for targets outside a folder.
         '400':
           description: Invalid page
         '401':

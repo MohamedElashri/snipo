@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and 5xx responses at error level. Set `SNIPO_LOG_LEVEL=debug` to see every
   request, including unmatched routes.
 - Read the log level, log format, and base path from `.env` in Docker Compose.
+- **Chrome and Firefox:** Show folder paths when choosing where to append a capture.
 
 ### Fixed
 

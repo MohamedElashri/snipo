@@ -73,7 +73,8 @@ function addAppendNotePane(modal, actions, close) {
                 const title = kind.value === 'snippet' && target.filename
                     ? target.title + ' · ' + target.filename
                     : target.title + (format === 'plaintext' ? ' · Plain text' : ' · Markdown');
-                const option = element('option', title);
+                const label = target.folder_path ? `${title} \u00b7 ${target.folder_path}` : title;
+                const option = element('option', label);
                 option.value = target.snippet_id;
                 if (target.language) option.dataset.language = format;
                 if (target.file_id !== undefined) option.dataset.fileId = target.file_id;
