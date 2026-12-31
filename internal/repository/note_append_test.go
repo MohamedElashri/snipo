@@ -152,3 +152,48 @@ func TestNoteTargetsAndAppendEligibility(t *testing.T) {
 		t.Fatalf("legacy result: %+v, %v", after, err)
 	}
 }
+
+func TestNoteTargetsIncludeNestedFolderPaths(t *testing.T) {
+	db := testutil.TestDB(t)
+	repo := NewSnippetRepository(db)
+	folders := NewFolderRepository(db)
+	ctx := t.Context()
+	paths := make(map[string]string)
+	for _, name := range []string{"Work", "Personal", ""} {
+		note, err := repo.Create(ctx, &models.SnippetInput{
+			Kind: models.KindNote, Title: "Daily notes", Language: "markdown", Content: "Body",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths[note.ID] = ""
+		if name == "" {
+			continue
+		}
+		parent, err := folders.Create(ctx, &models.FolderInput{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		child, err := folders.Create(ctx, &models.FolderInput{Name: "Logs", ParentID: &parent.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := folders.SetSnippetFolder(ctx, note.ID, &child.ID); err != nil {
+			t.Fatal(err)
+		}
+		paths[note.ID] = name + " / Logs"
+	}
+
+	for page, count := range []int{2, 1} {
+		result, err := repo.ListNoteTargets(ctx, "Daily", page+1, 2, models.KindNote)
+		if err != nil || len(result.Targets) != count || result.HasMore != (page == 0) {
+			t.Fatalf("page %d: %+v, %v", page+1, result, err)
+		}
+		for _, target := range result.Targets {
+			if want, ok := paths[target.SnippetID]; !ok || target.FolderPath != want {
+				t.Errorf("unexpected target path for %s: got %q, want %q", target.SnippetID, target.FolderPath, want)
+			}
+			delete(paths, target.SnippetID)
+		}
+	}
+}

@@ -100,6 +100,7 @@ export interface NoteTarget {
   title: string;
   file_id?: number;
   filename?: string;
+  folder_path?: string;
 }
 
 export interface NoteTargets {

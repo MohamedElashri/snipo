@@ -8,11 +8,21 @@ test('capture chooses a Markdown file, can retry, and appends the original text 
     self.fetch = async (url, options) => {
       const request = new URL(url);
       if (request.pathname.endsWith('/note-targets')) {
+        if (request.searchParams.get('kind') === 'note') {
+          return Response.json({ data: { targets: [
+            { snippet_id: 'friday', kind: 'note', title: 'Journal', language: 'markdown', folder_path: 'Research / Friday' },
+            { snippet_id: 'monday', kind: 'note', title: 'Journal', language: 'markdown', folder_path: 'Research / Monday' },
+          ], has_more: false } });
+        }
         const query = request.searchParams.get('q');
         const page = Number(request.searchParams.get('page'));
+        const title = query ? 'Selected runbook' : 'Other runbook';
         const targets = page === 2
           ? [{ snippet_id: 'legacy', title: 'Legacy runbook', language: 'markdown' }]
-          : [{ snippet_id: 'runbook', title: query ? 'Selected runbook' : 'Other runbook', file_id: 7, filename: 'journal.md', language: 'markdown' }];
+          : [
+            { snippet_id: 'copy', title, file_id: 8, filename: 'journal.md', language: 'markdown', folder_path: 'Research / Archive' },
+            { snippet_id: 'runbook', title, file_id: 7, filename: 'journal.md', language: 'markdown', folder_path: 'Research / Current' },
+          ];
         return Response.json({ data: { targets, has_more: page === 1 && !query } });
       }
       if (request.pathname.endsWith('/append')) {
@@ -36,19 +46,23 @@ test('capture chooses a Markdown file, can retry, and appends the original text 
   await dialog.waitForURL(/\/save\/save.html\?draft=/);
   const open = dialog.getByRole('button', { name: 'Append to a note' });
   await open.click();
-  await dialog.getByRole('combobox', { name: 'Append to' }).selectOption('snippet');
   const list = dialog.getByRole('listbox', { name: 'Destination' });
-  await expect(list.getByRole('option', { name: 'Other runbook · journal.md' })).toBeAttached();
+  await expect(list.getByRole('option', { name: 'Journal \u00b7 Markdown \u00b7 Research / Friday', exact: true })).toBeAttached();
+  await expect(list.getByRole('option', { name: 'Journal \u00b7 Markdown \u00b7 Research / Monday', exact: true })).toBeAttached();
+  await dialog.getByRole('combobox', { name: 'Append to' }).selectOption('snippet');
+  await expect(list.getByRole('option', { name: 'Other runbook \u00b7 journal.md \u00b7 Research / Current', exact: true })).toBeAttached();
   await dialog.getByRole('button', { name: 'Load more' }).click();
-  await expect(list.getByRole('option', { name: 'Legacy runbook · Markdown' })).toBeAttached();
+  await expect(list.getByRole('option', { name: 'Legacy runbook \u00b7 Markdown', exact: true })).toBeAttached();
   await dialog.getByRole('button', { name: 'Back' }).click();
   await expect(dialog.getByRole('button', { name: 'Save Snippet' })).toBeVisible();
   await open.click();
   await dialog.getByRole('searchbox', { name: 'Find by title or filename' }).fill('selected');
-  await expect(list.getByRole('option', { name: 'Selected runbook · journal.md' })).toBeAttached();
+  await expect(list.getByRole('option', { name: 'Selected runbook \u00b7 journal.md \u00b7 Research / Archive', exact: true })).toBeAttached();
+  const destination = 'Selected runbook \u00b7 journal.md \u00b7 Research / Current';
+  await expect(list.getByRole('option', { name: destination, exact: true })).toBeAttached();
   const submit = dialog.getByRole('button', { name: 'Append selection' });
   await expect(submit).toBeDisabled();
-  await list.selectOption('runbook');
+  await list.selectOption({ label: destination });
   await submit.click();
   await expect(dialog.getByRole('status')).toHaveText('Temporary failure');
   await expect(submit).toBeEnabled();

@@ -518,7 +518,13 @@ const extensionPath = process.env.SNIPO_TEST_EXTENSION;
 if (extensionPath && browserType === chromium) {
   cases.push(['runs the Chrome extension against Snipo, edits a capture, and retries an append after a lost reply',
     async ({ page, server }) => {
-      const note = await createNote(page, server, { title: 'Extension live target', language: 'plaintext' });
+      async function createDestination(parentName) {
+        const parent = await request(page, server, '/folders', 'POST', { name: parentName }, 201);
+        const folder = await request(page, server, '/folders', 'POST', { name: 'Runbooks', parent_id: parent.id }, 201);
+        return createNote(page, server, { title: 'Extension live target', language: 'plaintext', folder_id: folder.id });
+      }
+      const note = await createDestination('Engineering');
+      const otherNote = await createDestination('Personal');
       const token = await request(page, server, '/tokens', 'POST', {
         name: 'Live extension test', password, permissions: 'write',
       }, 201);
@@ -551,7 +557,14 @@ if (extensionPath && browserType === chromium) {
         await source.locator('.snipo-btn').click();
         const dialog = await opened;
         await dialog.getByRole('button', { name: 'Append to a note' }).click();
-        await dialog.getByRole('listbox', { name: 'Destination' }).selectOption(note.id);
+        const destinations = dialog.getByRole('listbox', { name: 'Destination' });
+        const engineering = destinations.locator('option').filter({ hasText: 'Engineering / Runbooks' });
+        const personal = destinations.locator('option').filter({ hasText: 'Personal / Runbooks' });
+        await engineering.waitFor();
+        await personal.waitFor();
+        assert.equal(await engineering.getAttribute('value'), note.id);
+        assert.equal(await personal.getAttribute('value'), otherNote.id);
+        await destinations.selectOption({ label: await engineering.textContent() });
         const append = dialog.getByRole('button', { name: 'Append selection' });
         await append.click();
         await dialog.getByRole('status').getByText('Connection closed after saving').waitFor();
@@ -561,6 +574,7 @@ if (extensionPath && browserType === chromium) {
         const saved = await request(page, server, '/snippets/' + note.id);
         assert.equal(saved.content, 'Original body\n\nLive browser capture\n\nSource: https://capture.example.test/runbook');
         assert.equal(saved.revision, note.revision + 1);
+        assert.equal((await request(page, server, '/snippets/' + otherNote.id)).content, otherNote.content);
 
         await source.locator('.snipo-btn').waitFor();
         const reopened = context.waitForEvent('page');

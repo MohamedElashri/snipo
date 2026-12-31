@@ -20,7 +20,7 @@ var (
 const appendableNote = `s.deleted_at IS NULL AND s.is_archived = 0 AND s.is_public = 0
 	AND ` + unexpiredSnippet
 
-// ListNoteTargets returns private Markdown files and Markdown snippets without a file list.
+// ListNoteTargets returns private notes and Markdown files available for capture.
 func (r *SnippetRepository) ListNoteTargets(ctx context.Context, query string, page, limit int, kinds ...string) (models.NoteTargets, error) {
 	result := models.NoteTargets{Targets: make([]models.NoteTarget, 0, limit)}
 	kind := ""
@@ -28,7 +28,16 @@ func (r *SnippetRepository) ListNoteTargets(ctx context.Context, query string, p
 		kind = kinds[0]
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT s.id, s.title, COALESCE(f.id, 0), COALESCE(f.filename, ''), s.kind, COALESCE(f.language, s.language)
+		WITH RECURSIVE folder_paths(id, name, path) AS (
+			SELECT id, name, name FROM folders WHERE parent_id IS NULL
+			UNION ALL
+			SELECT child.id, child.name, parent.path || ' / ' || child.name
+			FROM folders child JOIN folder_paths parent ON child.parent_id = parent.id
+		)
+		SELECT s.id, s.title, COALESCE(f.id, 0), COALESCE(f.filename, ''), s.kind, COALESCE(f.language, s.language),
+			COALESCE((SELECT folder.path FROM snippet_folders sf
+				JOIN folder_paths folder ON folder.id = sf.folder_id
+				WHERE sf.snippet_id = s.id ORDER BY folder.name, folder.id LIMIT 1), '')
 		FROM snippets s LEFT JOIN snippet_files f ON f.snippet_id = s.id
 		WHERE `+appendableNote+`
 			AND (? = '' OR s.kind = ?)
@@ -47,7 +56,7 @@ func (r *SnippetRepository) ListNoteTargets(ctx context.Context, query string, p
 			break
 		}
 		var target models.NoteTarget
-		if err := rows.Scan(&target.SnippetID, &target.Title, &target.FileID, &target.Filename, &target.Kind, &target.Language); err != nil {
+		if err := rows.Scan(&target.SnippetID, &target.Title, &target.FileID, &target.Filename, &target.Kind, &target.Language, &target.FolderPath); err != nil {
 			return result, err
 		}
 		result.Targets = append(result.Targets, target)
