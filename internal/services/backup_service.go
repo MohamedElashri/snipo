@@ -758,10 +758,14 @@ func (b *BackupService) encrypt(data []byte, password string) ([]byte, error) {
 		return nil, err
 	}
 
+	if len(data) > MaxBackupSize {
+		return nil, ErrBackupTooLarge
+	}
 	header := make([]byte, 0, len(backupEncMagicV2)+backupEncSaltLen)
 	header = append(header, backupEncMagicV2...)
 	header = append(header, salt...)
 
+	// Bound pre-allocation by MaxBackupSize to avoid integer overflow on Seal buffer sizing.
 	out := make([]byte, 0, len(header)+len(nonce)+len(data)+gcm.Overhead())
 	out = append(out, header...)
 	out = append(out, nonce...)
