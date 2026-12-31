@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.encryption_salt` files cannot be created or written, instead of silently
   rotating keys on every restart.
 - Reject S3 backup restore and delete keys that escape the `backups/` prefix.
+- Enforce progressive login delays and `429 Retry-After` responses when verifying the master password for API token creation/deletion and toggling `disable_login`.
 
 ### Security
 

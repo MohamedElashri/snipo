@@ -10,6 +10,7 @@ import (
 
 	"strings"
 
+	"github.com/MohamedElashri/snipo/internal/api/middleware"
 	"github.com/MohamedElashri/snipo/internal/auth"
 	"github.com/MohamedElashri/snipo/internal/repository"
 	"github.com/MohamedElashri/snipo/internal/validation"
@@ -72,8 +73,15 @@ func (h *TokenHandler) Create(w http.ResponseWriter, r *http.Request) {
 			Error(w, r, http.StatusUnauthorized, "PASSWORD_REQUIRED", "Password is required to create API tokens")
 			return
 		}
-		// Verify password
-		if !h.authService.VerifyPassword(input.Password) {
+		// Verify password with progressive delay enforcement
+		valid, delay := h.authService.VerifyPasswordWithDelay(input.Password, middleware.ClientIP(r))
+		if delay > 0 {
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", int(delay.Seconds())+1))
+			Error(w, r, http.StatusTooManyRequests, "RATE_LIMITED",
+				fmt.Sprintf("Too many failed attempts. Please wait %d seconds.", int(delay.Seconds())+1))
+			return
+		}
+		if !valid {
 			Error(w, r, http.StatusUnauthorized, "INVALID_PASSWORD", "Invalid password")
 			return
 		}
@@ -148,8 +156,15 @@ func (h *TokenHandler) Delete(w http.ResponseWriter, r *http.Request) {
 			Error(w, r, http.StatusUnauthorized, "PASSWORD_REQUIRED", "Password is required to delete API tokens")
 			return
 		}
-		// Verify password
-		if !h.authService.VerifyPassword(input.Password) {
+		// Verify password with progressive delay enforcement
+		valid, delay := h.authService.VerifyPasswordWithDelay(input.Password, middleware.ClientIP(r))
+		if delay > 0 {
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", int(delay.Seconds())+1))
+			Error(w, r, http.StatusTooManyRequests, "RATE_LIMITED",
+				fmt.Sprintf("Too many failed attempts. Please wait %d seconds.", int(delay.Seconds())+1))
+			return
+		}
+		if !valid {
 			Error(w, r, http.StatusUnauthorized, "INVALID_PASSWORD", "Invalid password")
 			return
 		}
