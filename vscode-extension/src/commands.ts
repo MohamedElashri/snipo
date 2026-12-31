@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { api, Snippet, PickerSnippet, configuredServerURL } from './api';
+import { api, Snippet, PickerSnippet, NoteConflictError, configuredServerURL } from './api';
 
 const ALLOWED_LANGUAGES = [
     "tex", "bibtex", "cuda", "plaintext", "javascript", "typescript", "python", "go", "rust", "java", "c", "cpp", "csharp",
@@ -149,6 +149,14 @@ async function insertSavedSnippet(snippet: Snippet, editor: vscode.TextEditor, s
     const file = await selectSavedFile(current, 'Choose a saved file to insert');
     if (file && editor === vscode.window.activeTextEditor && server === configuredServerURL()) {
         await editor.insertSnippet(new vscode.SnippetString().appendText(file.content || ''), selection);
+    }
+}
+
+export async function insertSnippetFromTree(arg?: Snippet | { snippet: Snippet }) {
+    const snippet = arg && ('snippet' in arg ? arg.snippet : arg);
+    const editor = vscode.window.activeTextEditor;
+    if (snippet && snippet.kind !== 'note' && editor) {
+        await insertSavedSnippet(snippet, editor, configuredServerURL());
     }
 }
 
@@ -325,8 +333,18 @@ export async function updateSnippet() {
         }
     }
 
+    const server = configuredServerURL();
     const snippet = await showDynamicSnippetPicker('Select a snippet to update with selected text');
     if (snippet) {
+        if (server !== configuredServerURL()) return;
+        const selectedSnippet = await api.getSnippet(snippet.id, { offlineFallback: false });
+        if (!selectedSnippet || selectedSnippet.deleted_at) {
+            vscode.window.showErrorMessage('Could not load the snippet.');
+            return;
+        }
+        const file = await selectSavedFile(selectedSnippet, 'Choose a saved file to update');
+        if (!file) return;
+
         const detected = detectLanguage(editor.document.languageId);
         const languageItems: vscode.QuickPickItem[] = ALLOWED_LANGUAGES.map(l => ({
             label: l,
@@ -355,11 +373,19 @@ export async function updateSnippet() {
         }, async () => {
             // PUT replaces metadata, so use the latest complete snippet rather than
             // the picker snapshot and preserve fields this command does not edit.
-            const current = await api.getSnippet(snippet.id);
-            if (!current) {
-                vscode.window.showErrorMessage('Could not load the snippet. Nothing was updated.');
+            const current = await api.getSnippet(snippet.id, { offlineFallback: false });
+            if (server !== configuredServerURL()) return;
+            if (!current || current.deleted_at) {
+                vscode.window.showErrorMessage('Could not load the snippet.');
                 return;
             }
+            const files = current.files ?? [];
+            if (current.kind !== selectedSnippet.kind || (current.kind !== 'note' &&
+                (file.id === undefined ? files.length > 0 : !files.some(item => item.id === file.id)))) {
+                vscode.window.showWarningMessage('The saved snippet changed. Choose the file again to update it.');
+                return;
+            }
+            const replaceBody = file.id === undefined || file.id === files[0]?.id;
             await api.updateSnippet(snippet.id, {
                 title: current.title,
                 description: current.description,
@@ -367,11 +393,13 @@ export async function updateSnippet() {
                 is_archived: current.is_archived,
                 expires_at: current.expires_at,
                 folder_id: current.folders?.[0]?.id ?? current.folder_id,
-                content: text,
-                language: finalLanguage,
-                files: current.files?.map((file, index) => index === 0
-                    ? { ...file, content: text, language: finalLanguage }
-                    : file)
+                content: replaceBody ? text : current.content,
+                language: replaceBody ? finalLanguage : current.language,
+                files: current.files?.map(({ id, filename, content, language }) => ({
+                    id, filename,
+                    content: id === file.id ? text : content,
+                    language: id === file.id ? finalLanguage : language,
+                }))
             });
         });
     }
@@ -448,7 +476,13 @@ export async function openInVSCode(arg?: any) {
 }
 
 
-const noteDocuments = new Map<string, { note?: Snippet; server: string; saving: boolean }>();
+interface NoteDocument {
+    note?: Snippet;
+    server: string;
+    saving: boolean;
+}
+
+const noteDocuments = new Map<string, NoteDocument>();
 
 export async function newNote() {
     if (!(await api.isConfigured())) {
@@ -489,6 +523,38 @@ export function forgetNoteDocument(document: vscode.TextDocument) {
     noteDocuments.delete(document.uri.toString());
 }
 
+async function reviewNoteConflict(doc: vscode.TextDocument, entry: NoteDocument, note: Snippet) {
+    const stillOpen = () => noteDocuments.get(doc.uri.toString()) === entry && entry.server === configuredServerURL();
+    const compare = 'Compare with Server';
+    const action = await vscode.window.showWarningMessage('This note changed on the server. Your draft is still open.', compare);
+    if (action !== compare || !stillOpen()) return;
+
+    const latest = await api.getSnippet(note.id, { offlineFallback: false });
+    if (!stillOpen()) return;
+    if (!latest || latest.deleted_at || latest.kind !== 'note') {
+        vscode.window.showWarningMessage('There is no current note to review. Your draft is still open.');
+        return;
+    }
+
+    const remote = await vscode.workspace.openTextDocument({ content: latest.content, language: latest.language });
+    await vscode.commands.executeCommand('vscode.diff', remote.uri, doc.uri, 'Snipo Note - Server and Draft');
+    const useRevision = 'Use Reviewed Revision';
+    const choice = await vscode.window.showWarningMessage(
+        'Review the comparison and merge changes into your draft. Using this revision keeps the current server settings.',
+        useRevision,
+    );
+    if (choice !== useRevision || !stillOpen()) return;
+
+    if (latest.language !== note.language && latest.language !== doc.languageId) {
+        const updated = await vscode.languages.setTextDocumentLanguage(doc, latest.language);
+        if (updated.isClosed || entry.server !== configuredServerURL()) return;
+        // VS Code closes and reopens the document when its language changes.
+        noteDocuments.set(updated.uri.toString(), entry);
+    }
+    entry.note = latest;
+    vscode.window.showInformationMessage('Reviewed revision selected. Save Note when your draft is ready.');
+}
+
 export async function saveOpenNote() {
     const doc = vscode.window.activeTextEditor?.document;
     const entry = doc && noteDocuments.get(doc.uri.toString());
@@ -524,6 +590,9 @@ export async function saveOpenNote() {
             folder_id: note.folders?.[0]?.id, tags: note.tags?.map(tag => tag.name),
         });
         if (saved) entry.note = saved;
+    } catch (error) {
+        if (!(error instanceof NoteConflictError) || !note) throw error;
+        await reviewNoteConflict(doc, entry, note);
     } finally {
         entry.saving = false;
     }

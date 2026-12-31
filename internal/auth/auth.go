@@ -34,6 +34,11 @@ const (
 	argonKeyLen  = 32
 )
 
+const (
+	maxConcurrentPasswordChecks = 2
+	passwordWaitTimeout         = 100 * time.Millisecond
+)
+
 // Config holds authentication configuration
 type Config struct {
 	MasterPasswordHash string
@@ -51,7 +56,7 @@ type Service struct {
 	failedAttempts     *FailedLoginTracker
 	authDisabled       bool // If true, authentication is completely bypassed
 	sessionHMACKey     []byte
-	passwordMu         sync.Mutex // Bound memory-heavy password checks across all callers.
+	passwordSem        chan struct{} // Bound memory-heavy password checks across all callers.
 }
 
 // FailedLoginTracker tracks failed login attempts per IP for progressive delays
@@ -63,6 +68,7 @@ type FailedLoginTracker struct {
 type loginAttempt struct {
 	count    int
 	lastFail time.Time
+	inFlight bool
 }
 
 // NewFailedLoginTracker creates a new tracker
@@ -104,23 +110,82 @@ func (t *FailedLoginTracker) GetDelay(ip string) time.Duration {
 	defer t.mu.RUnlock()
 
 	attempt := t.attempts[ip]
-	if attempt == nil || attempt.count == 0 {
+	if attempt == nil {
+		return 0
+	}
+	return attempt.remainingDelay(time.Now())
+}
+
+func (a *loginAttempt) remainingDelay(now time.Time) time.Duration {
+	if a.count == 0 {
 		return 0
 	}
 
 	// Calculate delay: 2^(attempts-1) seconds, max 30 seconds
 	delaySeconds := 30
-	if attempt.count < 6 {
-		delaySeconds = 1 << (attempt.count - 1)
+	if a.count < 6 {
+		delaySeconds = 1 << (a.count - 1)
 	}
 
-	elapsed := time.Since(attempt.lastFail)
+	elapsed := now.Sub(a.lastFail)
 	requiredDelay := time.Duration(delaySeconds) * time.Second
 
 	if elapsed >= requiredDelay {
 		return 0
 	}
 	return requiredDelay - elapsed
+}
+
+// BeginAttempt checks whether ip is delayed or already has a verification in flight.
+// If allowed, it reserves the IP slot so concurrent requests from the same IP cannot bypass delays.
+func (t *FailedLoginTracker) BeginAttempt(ip string) (time.Duration, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if attempt := t.attempts[ip]; attempt != nil {
+		if delay := attempt.remainingDelay(time.Now()); delay > 0 {
+			return delay, false
+		}
+		if attempt.inFlight {
+			return time.Second, false
+		}
+		attempt.inFlight = true
+		return 0, true
+	}
+	t.attempts[ip] = &loginAttempt{inFlight: true}
+	return 0, true
+}
+
+// EndAttempt finishes an in-flight verification attempt and records the result.
+func (t *FailedLoginTracker) EndAttempt(ip string, valid bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if valid {
+		delete(t.attempts, ip)
+		return
+	}
+	if t.attempts[ip] == nil {
+		t.attempts[ip] = &loginAttempt{}
+	}
+	t.attempts[ip].inFlight = false
+	if t.attempts[ip].count < 6 {
+		t.attempts[ip].count++
+	}
+	t.attempts[ip].lastFail = time.Now()
+}
+
+// CancelAttempt releases an in-flight reservation without recording a failure.
+func (t *FailedLoginTracker) CancelAttempt(ip string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if attempt := t.attempts[ip]; attempt != nil {
+		attempt.inFlight = false
+		if attempt.count == 0 {
+			delete(t.attempts, ip)
+		}
+	}
 }
 
 // cleanup removes old entries periodically
@@ -130,8 +195,8 @@ func (t *FailedLoginTracker) cleanup() {
 		t.mu.Lock()
 		now := time.Now()
 		for ip, attempt := range t.attempts {
-			// Remove entries older than 1 hour
-			if now.Sub(attempt.lastFail) > time.Hour {
+			// Remove entries older than 1 hour unless a check is currently active.
+			if !attempt.inFlight && now.Sub(attempt.lastFail) > time.Hour {
 				delete(t.attempts, ip)
 			}
 		}
@@ -181,6 +246,7 @@ func NewService(db *sql.DB, masterPassword, sessionSecret string, sessionDuratio
 		failedAttempts:     NewFailedLoginTracker(),
 		authDisabled:       authDisabled,
 		sessionHMACKey:     sessionHMACKey,
+		passwordSem:        make(chan struct{}, maxConcurrentPasswordChecks),
 	}
 }
 
@@ -195,8 +261,8 @@ func (s *Service) VerifyPassword(password string) bool {
 	if s.authDisabled {
 		return true
 	}
-	s.passwordMu.Lock()
-	defer s.passwordMu.Unlock()
+	s.passwordSem <- struct{}{}
+	defer func() { <-s.passwordSem }()
 	return VerifyPasswordHash(password, s.masterPasswordHash)
 }
 
@@ -206,23 +272,28 @@ func (s *Service) VerifyPasswordWithDelay(password, clientIP string) (bool, time
 	if s.authDisabled {
 		return true, 0
 	}
-	// Do not queue public login attempts or allocate concurrent Argon2 workspaces.
-	if !s.passwordMu.TryLock() {
-		return false, time.Second
-	}
-	defer s.passwordMu.Unlock()
-	// Check the delay while holding the same gate as password verification.
-	delay := s.failedAttempts.GetDelay(clientIP)
-	if delay > 0 {
+	// Check per-IP delay and prevent concurrent checks from the same IP before touching Argon2.
+	if delay, ok := s.failedAttempts.BeginAttempt(clientIP); !ok {
 		return false, delay
 	}
 
+	// Bound concurrent Argon2 workspaces without letting one client lock out everyone else.
+	timer := time.NewTimer(passwordWaitTimeout)
+	defer timer.Stop()
+	select {
+	case s.passwordSem <- struct{}{}:
+		defer func() { <-s.passwordSem }()
+	case <-timer.C:
+		s.failedAttempts.CancelAttempt(clientIP)
+		return false, time.Second
+	}
+
 	if VerifyPasswordHash(password, s.masterPasswordHash) {
-		s.failedAttempts.RecordSuccess(clientIP)
+		s.failedAttempts.EndAttempt(clientIP, true)
 		return true, 0
 	}
 
-	s.failedAttempts.RecordFailure(clientIP)
+	s.failedAttempts.EndAttempt(clientIP, false)
 	s.logger.Warn("failed login attempt", "ip", strings.ReplaceAll(strings.ReplaceAll(clientIP, "\n", ""), "\r", ""))
 	return false, 0
 }

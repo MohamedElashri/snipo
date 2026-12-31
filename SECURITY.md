@@ -42,7 +42,8 @@ authentication proxy.
   derived from `SNIPO_ENCRYPTION_SALT` and `SNIPO_SESSION_SECRET`.
 - The VS Code client uses the Snipo URL from user settings. Workspace settings
   cannot override the destination used with your saved API token.
-- Password-protected exports use AES-256-GCM with a PBKDF2-SHA-256-derived key.
+- Password-protected exports use AES-256-GCM with a per-backup random 32-byte
+  salt and a PBKDF2-SHA-256-derived key (600,000 iterations).
 
 Set stable values for `SNIPO_SESSION_SECRET` and `SNIPO_ENCRYPTION_SALT` before
 first use. If the encryption salt is omitted, Snipo generates it and attempts to
@@ -117,8 +118,9 @@ closes. They are not synced with your extension settings.
 SQLite files, generated salts, exported backups, and API client configuration
 contain sensitive data. Restrict their filesystem permissions and include the
 database WAL/SHM files when taking a live filesystem-level backup. Prefer the
-built-in export for portable backups. An encrypted export requires both its
-password and the `SNIPO_ENCRYPTION_SALT` used when it was created.
+built-in export for portable backups. An encrypted export embeds a random salt
+and requires only its password. Legacy exports created before this format also
+require the `SNIPO_ENCRYPTION_SALT` used when they were created.
 
 Backups include active and archived snippets across all pages; items in Trash
 are excluded. Unsupported backup formats and invalid replacement records are

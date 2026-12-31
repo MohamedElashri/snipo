@@ -40,7 +40,7 @@ func TestVersionedAssets(t *testing.T) {
 			handler := StaticHandler(base)
 			prefix := base + "/static/v/" + assetVersion + "/"
 			// These references model nested CSS, JS, font, and dynamic Ace requests.
-			for _, asset := range []string{"css/main.css", "css/components/workspace.css", "js/main.js", "js/components/snippets/workspace-mixin.js", "vendor/css/fonts.css", "vendor/js/alpine.min.js", "vendor/js/ace/mode-python.js"} {
+			for _, asset := range []string{"css/main.css", "css/components/workspace.css", "js/bootstrap.js", "js/main.js", "js/components/snippets/workspace-mixin.js", "vendor/css/fonts.css", "vendor/js/alpine.min.js", "vendor/js/ace/mode-python.js"} {
 				recorder := httptest.NewRecorder()
 				handler.ServeHTTP(recorder, httptest.NewRequest("GET", prefix+asset, nil))
 				want, err := fs.ReadFile(staticFS, "static/"+asset)

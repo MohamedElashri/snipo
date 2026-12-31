@@ -273,3 +273,186 @@ func TestAPIRateLimiter_DefaultConfig(t *testing.T) {
 		t.Errorf("expected default window 1h, got %v", rl.window)
 	}
 }
+
+func TestAPIRateLimiter_BucketsScopedByPermission(t *testing.T) {
+	rl := NewAPIRateLimiter(RateLimitConfig{
+		ReadLimit:  2,
+		WriteLimit: 2,
+		AdminLimit: 1,
+		Window:     time.Minute,
+	})
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	token := &models.APIToken{ID: 42, Name: "admin-token", Permissions: PermissionAdmin}
+	readHandler := rl.RateLimitRead(ok)
+	adminHandler := rl.RateLimitAdmin(ok)
+
+	// Exhaust read bucket for the same token.
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req = req.WithContext(context.WithValue(req.Context(), ContextKeyAPIToken, token))
+		rr := httptest.NewRecorder()
+		readHandler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("read request %d: expected 200, got %d", i+1, rr.Code)
+		}
+	}
+
+	// Admin bucket must remain independent of read traffic.
+	req := httptest.NewRequest(http.MethodPost, "/admin", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ContextKeyAPIToken, token))
+	rr := httptest.NewRecorder()
+	adminHandler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("admin request after exhausting read: expected 200, got %d", rr.Code)
+	}
+
+	// Next admin request should hit the admin limit.
+	req2 := httptest.NewRequest(http.MethodPost, "/admin", nil)
+	req2 = req2.WithContext(context.WithValue(req2.Context(), ContextKeyAPIToken, token))
+	rr2 := httptest.NewRecorder()
+	adminHandler.ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusTooManyRequests {
+		t.Fatalf("second admin request: expected 429, got %d", rr2.Code)
+	}
+}
+
+func TestAPIRateLimiter_AnonymousTokenUsesClientIP(t *testing.T) {
+	rl := NewAPIRateLimiter(RateLimitConfig{
+		ReadLimit: 1,
+		Window:    time.Minute,
+	})
+	handler := rl.RateLimitRead(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	anonToken := &models.APIToken{ID: 0, Name: "anonymous-disable-login", Permissions: PermissionWrite}
+
+	makeReq := func(remoteAddr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.RemoteAddr = remoteAddr
+		req = req.WithContext(context.WithValue(req.Context(), ContextKeyAPIToken, anonToken))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr
+	}
+
+	if rr := makeReq("198.51.100.10:1234"); rr.Code != http.StatusOK {
+		t.Fatalf("first client first request: expected 200, got %d", rr.Code)
+	}
+	if rr := makeReq("198.51.100.10:5678"); rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("first client second request: expected 429, got %d", rr.Code)
+	}
+	if rr := makeReq("198.51.100.20:1234"); rr.Code != http.StatusOK {
+		t.Fatalf("second client first request: expected 200, got %d", rr.Code)
+	}
+}
+
+func TestAPIRateLimiter_BoundsEntries(t *testing.T) {
+	rl := NewAPIRateLimiter(RateLimitConfig{
+		ReadLimit: 10,
+		Window:    time.Minute,
+	})
+	rl.maxEntries = 3
+	handler := rl.RateLimitRead(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// Pre-populate an expired entry to verify expired entries are evicted first.
+	rl.mu.Lock()
+	rl.requests["ip:198.51.100.1:"+PermissionRead] = []time.Time{time.Now().Add(-2 * time.Minute)}
+	rl.requests["ip:198.51.100.2:"+PermissionRead] = []time.Time{time.Now().Add(-30 * time.Second)}
+	rl.requests["ip:198.51.100.3:"+PermissionRead] = []time.Time{time.Now().Add(-10 * time.Second)}
+	rl.mu.Unlock()
+
+	for _, ip := range []string{"198.51.100.4:1000", "198.51.100.5:1000"} {
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.RemoteAddr = ip
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("request from %s: expected 200, got %d", ip, rr.Code)
+		}
+	}
+
+	rl.mu.RLock()
+	defer rl.mu.RUnlock()
+	if len(rl.requests) > 3 {
+		t.Fatalf("expected map bounded to 3 entries, got %d", len(rl.requests))
+	}
+	if _, ok := rl.requests["ip:198.51.100.1:"+PermissionRead]; ok {
+		t.Fatal("expected expired entry to be evicted")
+	}
+	if _, ok := rl.requests["ip:198.51.100.2:"+PermissionRead]; ok {
+		t.Fatal("expected oldest active entry to be evicted")
+	}
+	if _, ok := rl.requests["ip:198.51.100.5:"+PermissionRead]; !ok {
+		t.Fatal("expected newest entry to remain")
+	}
+}
+
+func TestRateLimiter_BoundsEntriesAndRetryAfter(t *testing.T) {
+	rl := NewRateLimiter(1, 2*time.Minute)
+	rl.maxEntries = 2
+	handler := rl.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	send := func(addr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/login", nil)
+		req.RemoteAddr = addr
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr
+	}
+
+	if rr := send("203.0.113.1:1000"); rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+	rr := send("203.0.113.1:1000")
+	if rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429, got %d", rr.Code)
+	}
+	if got := rr.Header().Get("Retry-After"); got != "120" {
+		t.Fatalf("expected Retry-After 120 for 2m window, got %q", got)
+	}
+
+	// Trigger capacity eviction across distinct IPs.
+	rl.mu.Lock()
+	rl.requests["203.0.113.1"] = []time.Time{time.Now().Add(-time.Minute)}
+	rl.mu.Unlock()
+	send("203.0.113.2:1000")
+	send("203.0.113.3:1000")
+
+	rl.mu.RLock()
+	defer rl.mu.RUnlock()
+	if len(rl.requests) > 2 {
+		t.Fatalf("expected RateLimiter map bounded to 2 entries, got %d", len(rl.requests))
+	}
+	if _, ok := rl.requests["203.0.113.1"]; ok {
+		t.Fatal("expected oldest IP to be evicted")
+	}
+	if _, ok := rl.requests["203.0.113.3"]; !ok {
+		t.Fatal("expected newest IP to remain")
+	}
+}
+
+func TestRateLimiter_RetryAfterSubSecondRoundsUp(t *testing.T) {
+	rl := NewRateLimiter(1, 250*time.Millisecond)
+	handler := rl.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodPost, "/login", nil)
+	req.RemoteAddr = "203.0.113.9:1000"
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429, got %d", rr.Code)
+	}
+	if got := rr.Header().Get("Retry-After"); got != "1" {
+		t.Fatalf("expected Retry-After 1 for 250ms window, got %q", got)
+	}
+}

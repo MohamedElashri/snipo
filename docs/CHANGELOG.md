@@ -7,8 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **VS Code:** Choose a file by name when inserting from the sidebar tree or
+  updating a saved multi-file snippet.
+
+### Fixed
+
+- **Backups:** Require confirmation for replacement restores, preserve the
+  current library if replacement fails, and show counts and partial errors for
+  local and S3 restores.
+- **VS Code and Snippy:** Review concurrent note edits while keeping the draft
+  and newer sharing settings for the next save.
+- Encrypt password-protected backups with a versioned header, a random per-backup
+  32-byte salt, and 600,000 PBKDF2-SHA-256 iterations while keeping legacy
+  `.enc` backups decryptable.
+- Fail startup with an explicit error when auto-generated `.session_secret` or
+  `.encryption_salt` files cannot be created or written, instead of silently
+  rotating keys on every restart.
+- Reject S3 backup restore and delete keys that escape the `backups/` prefix.
+- Enforce progressive login delays and `429 Retry-After` responses when verifying the master password for API token creation/deletion and toggling `disable_login`.
+- Escape `Content-Disposition` filenames on public snippet file downloads and avoid reflecting raw URL parameters for legacy single-file snippets.
+- Scope API rate-limit buckets by permission level, rate-limit anonymous
+  `disable_login` requests by client IP instead of a shared bucket, bound
+  in-memory rate-limit maps, and report the configured window in `Retry-After`.
+- Replace the single global password verification lock with a bounded semaphore and per-IP in-flight tracking so one client cannot block other logins.
+- Harden the Markdown preview sanitizer to reject protocol-relative and backslash-containing URLs, restrict code block classes to `language-*` tokens, and pass explicit `{ breaks: true, gfm: true }` options when rendering snippet Markdown previews.
+- Tighten web CSP headers by removing `'unsafe-inline'` and `blob:` from `script-src`, adding `object-src 'none'`, moving page config and theme initialization to an external bootstrap script, and dropping the deprecated `X-XSS-Protection` header.
+
 ### Security
 
+- **Snippy:** Path-escape snippet IDs in API request URLs.
+- **Chrome and Firefox:** Strip embedded URL credentials and allow only `http:`/`https:` source URLs in `openSaveDialog` and `saveSnippet`.
+- **Snippy:** Limit API response bodies to 32 MiB and truncate non-JSON error responses to 512 bytes.
+- **Snippy:** Hide API key input when stdin is a terminal in `snippy config`, and validate server URLs require `http:`/`https:` without embedded credentials.
+- **Snippy:** Create `~/.config/snipo` with mode `0700`, write `config.json` atomically with mode `0600`, and tighten loose permissions on existing config directories and files.
+- **Chrome and Firefox:** Stop reading the API key in the content script; query the background script for a boolean configuration status instead.
+- **Chrome and Firefox:** Enforce HTTP/HTTPS scheme and no-embedded-credentials validation for all browsers in `verifyConnection`, and warn before saving non-loopback `http://` server URLs.
+- **Public snippets:** Reject expired and archived snippets on public snippet
+  and public file endpoints.
+- **Backups and validation:** Reject path traversal segments in snippet and
+  template filenames and sanitize ZIP export entry names.
+- **Settings validation:** Validate `custom_css` size and block external
+  `@import` rules, bound `default_expiration_days`, and validate S3 endpoint
+  format and field lengths server-side.
+- **Markdown sanitizer:** Drop dangerous and foreign-content elements outright,
+  separate `href` and `src` URL checks, allow only disabled checkbox inputs,
+  and restrict table `align` and code `class` values.
 - **Web frontend:** Remove the unused vendored `htmx.min.js` dependency and
   script tag from web pages.
 

@@ -27,6 +27,27 @@ exports.checkMarkdownSecurity = async function (page, origin, password) {
     });
     assert.ok(fallback.includes('&lt;img'), 'Missing Markdown parser must fall back to escaped text');
 
+    const hardened = await victim.evaluate(() => {
+      const app = Alpine.$data(document.querySelector('.app-container'));
+      return {
+        scriptDrop: app.renderMarkdown('<script>alert(1)</script><style>body{display:none}</style><svg><script>x</script></svg>ok'),
+        imgScheme: app.renderMarkdown('<img src="mailto:a@b.test" alt="m"><img src="//evil.test/x.png" alt="r"><img src="/\\evil.test/y.png" alt="b">'),
+        inputDrop: app.renderMarkdown('<input type="text" value="x"><input type="CHECKBOX" checked>'),
+        alignFilter: app.renderMarkdown('| a | b |\n| --- | --- |\n| 1 | 2 |') + '|' +
+          app.renderMarkdown('<table><tr><th align="center">c</th><td align="bogus">d</td></tr></table>'),
+        codeClass: app.renderMarkdown('<code class="language-go btn-danger">fmt</code>')
+      };
+    });
+    assert.ok(!hardened.scriptDrop.includes('alert(1)') && !hardened.scriptDrop.includes('display:none') && !hardened.scriptDrop.includes('<svg'),
+      `Dangerous/foreign containers must be removed outright: ${hardened.scriptDrop}`);
+    assert.ok(!hardened.imgScheme.includes('src='), `Unsafe image src values must be stripped: ${hardened.imgScheme}`);
+    assert.ok(!hardened.inputDrop.includes('type="text"') && hardened.inputDrop.includes('type="checkbox"') && hardened.inputDrop.includes('disabled'),
+      `Only disabled checkboxes should survive INPUT sanitization: ${hardened.inputDrop}`);
+    assert.ok(hardened.alignFilter.includes('align="center"') && !hardened.alignFilter.includes('align="bogus"'),
+      `Table align must be allowlisted: ${hardened.alignFilter}`);
+    assert.ok(hardened.codeClass.includes('class="language-go"') && !hardened.codeClass.includes('btn-danger'),
+      `Code classes must be restricted to language-*: ${hardened.codeClass}`);
+
     // A real second loopback server gives the browser a distinct origin on the
     // same site. Requests use normal browser cookie and Fetch Metadata behavior.
     const source = http.createServer((_req, res) => {
