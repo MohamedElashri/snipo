@@ -62,6 +62,8 @@ also served at `/api/v1/openapi.json`.
 ## Backups
 
 Settings can export JSON or ZIP and import using `replace`, `merge`, or `skip`.
+Local and S3 restores show import counts and any reported errors in Settings.
+**Replace all** asks for confirmation and rolls back if restoration fails.
 Supplying a backup password produces an AES-256-GCM encrypted `.enc` file.
 Restoration requires the password and the same `SNIPO_ENCRYPTION_SALT` used for
 export; see [Data and backups](../SECURITY.md#data-and-backups).
