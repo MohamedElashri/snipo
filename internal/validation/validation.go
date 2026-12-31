@@ -1,12 +1,38 @@
 package validation
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/MohamedElashri/snipo/pkg/models"
 )
+
+const (
+	maxCustomCSSBytes        = 50 * 1024
+	maxDefaultExpirationDays = 3650
+)
+
+var externalCSSImportRegex = regexp.MustCompile(`(?i)@import\s+(?:url\s*\(\s*)?['"]?(?:https?:|//)`)
+
+func isValidS3Endpoint(raw string) bool {
+	if strings.ContainsAny(raw, " \t\r\n") {
+		return false
+	}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+			return false
+		}
+		return true
+	}
+	u, err := url.Parse("https://" + raw)
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return true
+}
 
 // MaxJSONRequestBytes is the limit for JSON API request bodies.
 const MaxJSONRequestBytes = 2 * 1024 * 1024
@@ -178,7 +204,7 @@ func ValidateSettingsInput(input *models.SettingsInput) ValidationErrors {
 	// Theme validation (UI theme)
 	input.Theme = strings.ToLower(strings.TrimSpace(input.Theme))
 	if input.Theme != "" && !allowedUIThemes[input.Theme] {
-		errs = append(errs, ValidationError{Field: "theme", Message: "Theme must be 'light' or 'dark'"})
+		errs = append(errs, ValidationError{Field: "theme", Message: "Theme must be 'light', 'dark', or 'auto'"})
 	}
 
 	// Editor theme validation
@@ -208,6 +234,18 @@ func ValidateSettingsInput(input *models.SettingsInput) ValidationErrors {
 		errs = append(errs, ValidationError{Field: "default_language", Message: "Invalid default language"})
 	}
 
+	// Default expiration days validation
+	if input.DefaultExpirationDays < 0 || input.DefaultExpirationDays > maxDefaultExpirationDays {
+		errs = append(errs, ValidationError{Field: "default_expiration_days", Message: "Default expiration days must be between 0 and 3650"})
+	}
+
+	// Custom CSS validation
+	if len(input.CustomCSS) > maxCustomCSSBytes {
+		errs = append(errs, ValidationError{Field: "custom_css", Message: "Custom CSS must be 50KB or less"})
+	} else if externalCSSImportRegex.MatchString(input.CustomCSS) {
+		errs = append(errs, ValidationError{Field: "custom_css", Message: "External @import rules are not allowed in custom CSS"})
+	}
+
 	// S3 configuration validation
 	if input.S3Enabled {
 		input.S3Endpoint = strings.TrimSpace(input.S3Endpoint)
@@ -216,12 +254,18 @@ func ValidateSettingsInput(input *models.SettingsInput) ValidationErrors {
 
 		if input.S3Endpoint == "" {
 			errs = append(errs, ValidationError{Field: "s3_endpoint", Message: "S3 endpoint is required when S3 is enabled"})
+		} else if len(input.S3Endpoint) > 255 || !isValidS3Endpoint(input.S3Endpoint) {
+			errs = append(errs, ValidationError{Field: "s3_endpoint", Message: "S3 endpoint must be a valid host or http(s) URL without credentials"})
 		}
 		if input.S3Bucket == "" {
 			errs = append(errs, ValidationError{Field: "s3_bucket", Message: "S3 bucket is required when S3 is enabled"})
+		} else if len(input.S3Bucket) > 255 {
+			errs = append(errs, ValidationError{Field: "s3_bucket", Message: "S3 bucket must be 255 characters or less"})
 		}
 		if input.S3Region == "" {
 			errs = append(errs, ValidationError{Field: "s3_region", Message: "S3 region is required when S3 is enabled"})
+		} else if len(input.S3Region) > 100 {
+			errs = append(errs, ValidationError{Field: "s3_region", Message: "S3 region must be 100 characters or less"})
 		}
 	}
 
