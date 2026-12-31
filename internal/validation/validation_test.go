@@ -575,6 +575,88 @@ func TestValidateSettingsInput_S3Validation(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "S3 enabled - URL endpoint valid",
+			input: &models.SettingsInput{
+				S3Enabled:  true,
+				S3Endpoint: "https://minio.example.com:9000",
+				S3Bucket:   "my-bucket",
+				S3Region:   "us-east-1",
+			},
+			wantErr: false,
+		},
+		{
+			name: "S3 enabled - invalid endpoint scheme",
+			input: &models.SettingsInput{
+				S3Enabled:  true,
+				S3Endpoint: "ftp://s3.example.com",
+				S3Bucket:   "my-bucket",
+				S3Region:   "us-east-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "S3 enabled - endpoint with credentials rejected",
+			input: &models.SettingsInput{
+				S3Enabled:  true,
+				S3Endpoint: "https://user:pass@s3.example.com",
+				S3Bucket:   "my-bucket",
+				S3Region:   "us-east-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "S3 enabled - endpoint with path rejected",
+			input: &models.SettingsInput{
+				S3Enabled:  true,
+				S3Endpoint: "s3.amazonaws.com/bucket",
+				S3Bucket:   "my-bucket",
+				S3Region:   "us-east-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative default expiration days rejected",
+			input: &models.SettingsInput{
+				DefaultExpirationDays: -1,
+			},
+			wantErr: true,
+		},
+		{
+			name: "excessive default expiration days rejected",
+			input: &models.SettingsInput{
+				DefaultExpirationDays: 3651,
+			},
+			wantErr: true,
+		},
+		{
+			name: "custom CSS oversized rejected",
+			input: &models.SettingsInput{
+				CustomCSS: strings.Repeat("a", maxCustomCSSBytes+1),
+			},
+			wantErr: true,
+		},
+		{
+			name: "custom CSS external @import url rejected",
+			input: &models.SettingsInput{
+				CustomCSS: "@import url('https://evil.example/a.css');",
+			},
+			wantErr: true,
+		},
+		{
+			name: "custom CSS external @import string rejected",
+			input: &models.SettingsInput{
+				CustomCSS: `@import "//evil.example/a.css";`,
+			},
+			wantErr: true,
+		},
+		{
+			name: "custom CSS local styling accepted",
+			input: &models.SettingsInput{
+				CustomCSS: ":root { --snipo-accent: #123456; }",
+			},
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {

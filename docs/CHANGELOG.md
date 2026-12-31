@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and public file endpoints.
 - **Backups and validation:** Reject path traversal segments in snippet and
   template filenames and sanitize ZIP export entry names.
+- **Settings validation:** Validate `custom_css` size and block external
+  `@import` rules, bound `default_expiration_days`, and validate S3 endpoint
+  format and field lengths server-side.
 
 ## [2.2.10] - 2026-12-31
 
