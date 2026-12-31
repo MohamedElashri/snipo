@@ -121,3 +121,45 @@ func TestSnippetIDIsPathEscaped(t *testing.T) {
 		}
 	}
 }
+
+func TestResponseBodyLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := strings.Repeat("a", 64*1024)
+		remaining := maxResponseBodyBytes + 1
+		for remaining > 0 {
+			n := len(chunk)
+			if remaining < n {
+				n = remaining
+			}
+			if _, err := io.WriteString(w, chunk[:n]); err != nil {
+				return
+			}
+			remaining -= n
+		}
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL, "test-token").Health()
+	if err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected response size error, got %v", err)
+	}
+}
+
+func TestNonJSONErrorBodyTruncated(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, strings.Repeat("x", maxErrorBodyBytes+200))
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL, "test-token").Health()
+	if err == nil {
+		t.Fatal("expected error for 502 response")
+	}
+	if !strings.Contains(err.Error(), "... (truncated)") {
+		t.Fatalf("expected truncated marker, got %q", err.Error())
+	}
+	if len(err.Error()) > maxErrorBodyBytes+100 {
+		t.Fatalf("error message too long: %d bytes", len(err.Error()))
+	}
+}

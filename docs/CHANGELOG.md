@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Snippy:** Path-escape snippet IDs in API request URLs.
 - **Chrome and Firefox:** Strip embedded URL credentials and allow only `http:`/`https:` source URLs in `openSaveDialog` and `saveSnippet`.
+- **Snippy:** Limit API response bodies to 32 MiB and truncate non-JSON error responses to 512 bytes.
 
 ## [2.2.10] - 2026-12-31
 
