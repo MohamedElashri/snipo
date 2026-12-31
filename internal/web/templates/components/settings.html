@@ -134,7 +134,7 @@
                 <div class="editor-field">
                     <label>Markdown Preview Font Size</label>
                     <select x-model.number="settings.markdown_font_size"
-                        @change="updateSettings(); applyMarkdownFontSize()">
+                        @change="updateMarkdownFontSettings()">
                         <option value="10">10px</option>
                         <option value="11">11px</option>
                         <option value="12">12px</option>
@@ -223,7 +223,7 @@
 
             <!-- API Keys tab -->
             <div x-show="settingsTab === 'apikeys'">
-                <div x-show="window.SNIPO_CONFIG?.demoMode"
+                <div x-show="isDemoMode()"
                     style="text-align: center; padding: 2rem 1rem; opacity: 0.7;">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="32" height="32"
                         style="margin-bottom: 0.5rem; opacity: 0.5;">
@@ -234,7 +234,7 @@
                     <p class="text-sm text-muted">API key creation is not available in the demo environment for security
                         reasons.</p>
                 </div>
-                <div x-show="!window.SNIPO_CONFIG?.demoMode">
+                <div x-show="!isDemoMode()">
                     <div class="api-token-form">
                         <h4>Create New API Token</h4>
 
@@ -372,18 +372,18 @@
 
                     <div x-show="restoreResult" x-ref="backupResult" class="import-result" role="status"
                         style="margin-top: 0.75rem; padding: 0.75rem;">
-                        <p class="text-sm"><strong x-text="restoreResult?.heading"></strong></p>
-                        <ul x-show="Object.keys(restoreResult?.counts ?? {}).length">
-                            <template x-for="(count, label) in restoreResult?.counts ?? {}" :key="label">
+                        <p class="text-sm"><strong x-text="(restoreResult && restoreResult.heading)"></strong></p>
+                        <ul x-show="objectKeyCount(restoreCounts()) > 0">
+                            <template x-for="(count, label) in restoreCounts()" :key="label">
                                 <li x-text="label + ' - ' + count"></li>
                             </template>
                         </ul>
-                        <ul x-show="restoreResult?.errors.length">
-                            <template x-for="(message, index) in restoreResult?.errors ?? []" :key="index">
+                        <ul x-show="restoreErrors().length > 0">
+                            <template x-for="(message, index) in restoreErrors()" :key="index">
                                 <li x-text="message"></li>
                             </template>
                         </ul>
-                        <p class="text-sm" x-show="restoreResult?.refreshFailed">
+                        <p class="text-sm" x-show="(restoreResult && restoreResult.refreshFailed)">
                             The library could not fully refresh. Reload the page to see the restored data.
                         </p>
                     </div>
@@ -466,7 +466,7 @@
 
             <!-- GitHub Gist tab -->
             <div x-show="settingsTab === 'gist'">
-                <div x-show="window.SNIPO_CONFIG?.demoMode"
+                <div x-show="isDemoMode()"
                     style="text-align: center; padding: 2rem 1rem; opacity: 0.7;">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="32" height="32"
                         style="margin-bottom: 0.5rem; opacity: 0.5;">
@@ -478,7 +478,7 @@
                     <p class="text-sm text-muted">GitHub Gist synchronization is not available in the demo environment
                         for security reasons.</p>
                 </div>
-                <div x-show="!window.SNIPO_CONFIG?.demoMode">
+                <div x-show="!isDemoMode()">
                     <h4>GitHub Gist Sync</h4>
                     <p class="text-sm text-muted">Sync snippets with GitHub Gists. Requires a Personal Access Token with
                         <code>gist</code> scope.
@@ -614,7 +614,7 @@
                             <div
                                 style="width: 100%; height: 6px; background: var(--snipo-border-muted); border-radius: 3px; overflow: hidden;">
                                 <div style="height: 100%; background: var(--snipo-primary); transition: width 0.3s ease;"
-                                    :style="`width: ${gistSyncProgress.total > 0 ? (gistSyncProgress.current / gistSyncProgress.total * 100) : 0}%`">
+                                    :style="gistSyncProgressStyle()">
                                 </div>
                             </div>
                         </div>
@@ -724,7 +724,7 @@
                         <div class="editor-field">
                             <label>Font Size</label>
                             <select x-model.number="settings.editor_font_size"
-                                @change="updateSettings(); applyEditorSettings()">
+                                @change="updateEditorSettingsNow()">
                                 <option value="10">10px</option>
                                 <option value="11">11px</option>
                                 <option value="12">12px</option>
@@ -745,7 +745,7 @@
 
                         <div class="editor-field">
                             <label>Editor Theme (Ace)</label>
-                            <select :disabled="editorEngine !== 'ace'" x-model="settings.editor_theme" @change="updateSettings(); applyEditorSettings()">
+                            <select :disabled="editorEngine !== 'ace'" x-model="settings.editor_theme" @change="updateEditorSettingsNow()">
                                 <option value="auto">Auto (Follow App Theme)</option>
                                 <optgroup label="Light Themes">
                                     <option value="chrome">Chrome</option>
@@ -770,7 +770,7 @@
                     <div class="editor-field">
                         <label class="checkbox-label">
                             <input type="checkbox" x-model="settings.editor_show_gutter"
-                                @change="updateSettings(); applyEditorSettings()">
+                                @change="updateEditorSettingsNow()">
                             <span>Show Line Numbers</span>
                         </label>
                     </div>
@@ -778,7 +778,7 @@
                     <div class="editor-field">
                         <label class="checkbox-label">
                             <input type="checkbox" x-model="settings.editor_highlight_active_line"
-                                @change="updateSettings(); applyEditorSettings()">
+                                @change="updateEditorSettingsNow()">
                             <span>Highlight Active Line</span>
                         </label>
                     </div>
@@ -786,7 +786,7 @@
                     <div class="editor-field" x-show="editorEngine !== 'codemirror'">
                         <label class="checkbox-label">
                             <input type="checkbox" x-model="settings.editor_show_indent_guides"
-                                @change="updateSettings(); applyEditorSettings()">
+                                @change="updateEditorSettingsNow()">
                             <span>Show Indent Guides</span>
                         </label>
                     </div>
@@ -794,7 +794,7 @@
                     <div class="editor-field" x-show="editorEngine !== 'codemirror'">
                         <label class="checkbox-label">
                             <input type="checkbox" x-model="settings.editor_show_print_margin"
-                                @change="updateSettings(); applyEditorSettings()">
+                                @change="updateEditorSettingsNow()">
                             <span>Show Print Margin</span>
                         </label>
                     </div>
@@ -808,7 +808,7 @@
                     <div class="editor-field">
                         <label>Tab Size</label>
                         <select x-model.number="settings.editor_tab_size"
-                            @change="updateSettings(); applyEditorSettings()">
+                            @change="updateEditorSettingsNow()">
                             <option value="2">2 spaces (Default)</option>
                             <option value="4">4 spaces</option>
                             <option value="8">8 spaces</option>
@@ -818,7 +818,7 @@
                     <div class="editor-field">
                         <label class="checkbox-label">
                             <input type="checkbox" x-model="settings.editor_use_soft_tabs"
-                                @change="updateSettings(); applyEditorSettings()">
+                                @change="updateEditorSettingsNow()">
                             <span>Use Soft Tabs (Spaces)</span>
                         </label>
                     </div>
@@ -826,7 +826,7 @@
                     <div class="editor-field">
                         <label class="checkbox-label">
                             <input type="checkbox" x-model="settings.editor_word_wrap"
-                                @change="updateSettings(); applyEditorSettings()">
+                                @change="updateEditorSettingsNow()">
                             <span>Word Wrap</span>
                         </label>
                     </div>

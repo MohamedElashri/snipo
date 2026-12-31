@@ -66,28 +66,28 @@
                 </svg>
             </button>
             <div class="dropdown-menu" x-show="open" x-cloak x-transition>
-                <button @click="setSortBy('updated_at'); open = false" 
+                <button @click="selectSortAndClose('updated_at', $data)" 
                         :class="{ 'active': sortBy === 'updated_at' }">
                     <span>Last Modified</span>
                     <svg x-show="sortBy === 'updated_at'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
                         <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
                 </button>
-                <button @click="setSortBy('created_at'); open = false" 
+                <button @click="selectSortAndClose('created_at', $data)" 
                         :class="{ 'active': sortBy === 'created_at' }">
                     <span>Date Created</span>
                     <svg x-show="sortBy === 'created_at'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
                         <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
                 </button>
-                <button @click="setSortBy('title'); open = false" 
+                <button @click="selectSortAndClose('title', $data)" 
                         :class="{ 'active': sortBy === 'title' }">
                     <span>Title (A-Z)</span>
                     <svg x-show="sortBy === 'title'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
                         <polyline points="20 6 9 17 4 12"></polyline>
                     </svg>
                 </button>
-                <button @click="setSortBy('title_desc'); open = false" 
+                <button @click="selectSortAndClose('title_desc', $data)" 
                         :class="{ 'active': sortBy === 'title_desc' }">
                     <span>Title (Z-A)</span>
                     <svg x-show="sortBy === 'title_desc'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
@@ -156,11 +156,11 @@
     <ul>
         <template x-for="draft in noteDrafts" :key="draft.snippet.id || draft.snippet.localDraftId">
             <li>
-                <span dir="auto" x-text="draft.snippet.title || draft.snippet.content?.trim().split('\n')[0].slice(0, 80) || 'Untitled note'"></span>
+                <span dir="auto" x-text="draftNoteTitle(draft)"></span>
                 <div class="draft-banner-actions">
                     <button class="btn-secondary" @click="discardNoteDraft(draft.snippet)"
                         :aria-label="'Discard draft ' + (draft.snippet.title || 'Untitled note')">Discard</button>
-                    <button class="btn-primary" @click="$el.closest('details').open = false; restoreDraftSnippet(draft.snippet)"
+                    <button class="btn-primary" @click="restoreDraftFromMenu($el, draft.snippet)"
                         :aria-label="'Restore draft ' + (draft.snippet.title || 'Untitled note')">Restore</button>
                 </div>
             </li>

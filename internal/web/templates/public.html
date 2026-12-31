@@ -118,11 +118,11 @@
         
         <!-- Code -->
         <article class="markdown-content note-document" x-show="snippet.kind === 'note' && snippet.language === 'markdown'"
-            @click="copyMarkdownBlock($event)" x-html="snippet.kind === 'note' && snippet.language === 'markdown' ? renderMarkdownWithCopy(snippet.content) : ''" dir="auto"></article>
+            @click="copyMarkdownBlock($event)" x-safe-html="renderPublicMarkdown()" dir="auto"></article>
         <article class="note-document note-plain" x-show="snippet.kind === 'note' && snippet.language === 'plaintext'"
             x-text="snippet.content" dir="auto"></article>
         <div class="public-code" x-show="snippet.kind !== 'note'">
-            <pre><code :class="'language-' + getCurrentLanguage()" x-html="highlightCode(getCurrentContent(), getCurrentLanguage())"></code></pre>
+            <pre><code :class="'language-' + getCurrentLanguage()" x-safe-html="highlightPublicCode()"></code></pre>
         </div>
         
         <!-- Footer -->

@@ -76,6 +76,15 @@ export function initPublicSnippet(Alpine) {
       }
     },
 
+    renderPublicMarkdown() {
+      return this.snippet.kind === 'note' && this.snippet.language === 'markdown'
+        ? this.renderMarkdownWithCopy(this.snippet.content)
+        : '';
+    },
+    highlightPublicCode() {
+      return this.highlightCode(this.getCurrentContent(), this.getCurrentLanguage());
+    },
+
     applyTextDirection() {
       const title = this.snippet?.title || '';
       const description = this.snippet?.description || '';

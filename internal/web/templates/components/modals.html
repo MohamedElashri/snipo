@@ -3,7 +3,7 @@
 <div class="snipo-modal-backdrop" x-show="showDeleteModal" x-cloak @click.self="showDeleteModal = false">
     <div class="modal">
         <div class="modal-header">
-            <h3 x-text="(filter?.isDeleted || !settings?.trash_enabled) ? (deleteTarget?.kind === 'note' ? 'Permanently Delete Note' : 'Permanently Delete Snippet') : 'Move to Trash'"></h3>
+            <h3 x-text="((filter && filter.isDeleted) || !(settings && settings.trash_enabled)) ? ((deleteTarget && deleteTarget.kind) === 'note' ? 'Permanently Delete Note' : 'Permanently Delete Snippet') : 'Move to Trash'"></h3>
             <button class="btn-icon" @click="showDeleteModal = false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -12,20 +12,20 @@
             </button>
         </div>
         <div class="modal-body">
-            <template x-if="filter?.isDeleted || !settings?.trash_enabled">
+            <template x-if="(filter && filter.isDeleted) || !(settings && settings.trash_enabled)">
                 <div>
-                    <p>Are you sure you want to permanently delete "<span x-text="deleteTarget?.title"></span>"?</p>
+                    <p>Are you sure you want to permanently delete "<span x-text="(deleteTarget && deleteTarget.title)"></span>"?</p>
                     <p class="text-sm text-muted">This action cannot be undone.</p>
                 </div>
             </template>
-            <template x-if="!(filter?.isDeleted || !settings?.trash_enabled)">
+            <template x-if="!((filter && filter.isDeleted) || !(settings && settings.trash_enabled))">
                 <div>
-                    <p>Are you sure you want to move "<span x-text="deleteTarget?.title"></span>" to the trash?</p>
+                    <p>Are you sure you want to move "<span x-text="(deleteTarget && deleteTarget.title)"></span>" to the trash?</p>
                     <p class="text-sm text-muted">You can restore it later from the Trash folder.</p>
                 </div>
             </template>
 
-            <template x-if="isGistSyncEnabled(deleteTarget?.id) && (filter?.isDeleted || !settings?.trash_enabled)">
+            <template x-if="isGistSyncEnabled((deleteTarget && deleteTarget.id)) && ((filter && filter.isDeleted) || !(settings && settings.trash_enabled))">
                 <div class="mt-4 p-3 bg-base-300 rounded border border-base-content/10">
                     <label class="checkbox-label"
                         style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; margin-bottom: 0;">
@@ -43,7 +43,7 @@
             <button @click="showDeleteModal = false">Cancel</button>
             <button class="btn-primary" style="background: var(--snipo-danger); border-color: var(--snipo-danger);"
                 @click="deleteSnippet()"
-                x-text="(filter?.isDeleted || !settings?.trash_enabled) ? 'Delete' : 'Move to Trash'">
+                x-text="((filter && filter.isDeleted) || !(settings && settings.trash_enabled)) ? 'Delete' : 'Move to Trash'">
             </button>
         </div>
     </div>
@@ -90,7 +90,7 @@
 <div class="snipo-modal-backdrop" x-show="showFolderModal" x-cloak @click.self="showFolderModal = false">
     <div class="modal" style="max-width: 400px;">
         <div class="modal-header">
-            <h3 x-text="editingFolder?.id ? 'Rename Folder' : 'New Folder'"></h3>
+            <h3 x-text="(editingFolder && editingFolder.id) ? 'Rename Folder' : 'New Folder'"></h3>
             <button class="btn-icon" @click="showFolderModal = false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -104,7 +104,7 @@
                 <input type="text" x-model="editingFolder.name" @keydown.enter="saveFolder()" autofocus
                     style="padding: 0.375rem 0.625rem; font-size: var(--text-body);">
             </div>
-            <div class="editor-field" x-show="!editingFolder?.id">
+            <div class="editor-field" x-show="!(editingFolder && editingFolder.id)">
                 <label>Parent Folder (optional)</label>
                 <select x-model="editingFolder.parent_id">
                     <option value="">No parent</option>
@@ -210,11 +210,11 @@
     <div class="modal" style="max-width: 1000px; max-height: 85vh;">
         <div class="modal-header">
             <div>
-                <h3 x-text="viewingHistoryEntry?.title || 'Untitled'"></h3>
+                <h3 x-text="(viewingHistoryEntry && viewingHistoryEntry.title) || 'Untitled'"></h3>
                 <p class="text-sm text-muted" style="margin-top: 0.25rem;">
-                    <span x-text="formatDate(viewingHistoryEntry?.created_at)"></span>
-                    <span x-show="viewingHistoryEntry?.change_type === 'create'"> • Created</span>
-                    <span x-show="viewingHistoryEntry?.change_type === 'update'"> • Updated</span>
+                    <span x-text="formatDate((viewingHistoryEntry && viewingHistoryEntry.created_at))"></span>
+                    <span x-show="(viewingHistoryEntry && viewingHistoryEntry.change_type) === 'create'"> • Created</span>
+                    <span x-show="(viewingHistoryEntry && viewingHistoryEntry.change_type) === 'update'"> • Updated</span>
                 </p>
             </div>
             <button class="btn-icon" @click="closeHistoryDetail()">
@@ -225,20 +225,20 @@
             </button>
         </div>
         <div class="modal-body" style="overflow-y: auto; max-height: calc(85vh - 150px);">
-            <div class="history-detail-section" x-show="viewingHistoryEntry?.description">
+            <div class="history-detail-section" x-show="(viewingHistoryEntry && viewingHistoryEntry.description)">
                 <h4>Description</h4>
-                <p x-text="viewingHistoryEntry?.description"></p>
+                <p x-text="(viewingHistoryEntry && viewingHistoryEntry.description)"></p>
             </div>
 
             <!-- Single file/content view -->
             <div class="history-detail-section"
-                x-show="!viewingHistoryEntry?.files || viewingHistoryEntry?.files?.length === 0">
+                x-show="!(viewingHistoryEntry && viewingHistoryEntry.files) || (viewingHistoryEntry && viewingHistoryEntry.files && viewingHistoryEntry.files.length) === 0">
                 <h4>Content</h4>
                 <div class="history-detail-content">
                     <div class="history-detail-file-header">
                         <span class="history-file-language"
-                            x-text="viewingHistoryEntry?.language || 'plaintext'"></span>
-                        <button class="btn-sm" @click="copyHistoryContent(viewingHistoryEntry?.content)">
+                            x-text="(viewingHistoryEntry && viewingHistoryEntry.language) || 'plaintext'"></span>
+                        <button class="btn-sm" @click="copyHistoryContent((viewingHistoryEntry && viewingHistoryEntry.content))">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14"
                                 height="14">
                                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -247,15 +247,15 @@
                             Copy
                         </button>
                     </div>
-                    <pre class="history-detail-code"><code x-text="viewingHistoryEntry?.content"></code></pre>
+                    <pre class="history-detail-code"><code x-text="(viewingHistoryEntry && viewingHistoryEntry.content)"></code></pre>
                 </div>
             </div>
 
             <!-- Multiple files view -->
             <div class="history-detail-section"
-                x-show="viewingHistoryEntry?.files && viewingHistoryEntry?.files?.length > 0">
-                <h4>Files (<span x-text="viewingHistoryEntry?.files?.length"></span>)</h4>
-                <template x-for="(file, idx) in viewingHistoryEntry?.files" :key="file.id">
+                x-show="(viewingHistoryEntry && viewingHistoryEntry.files) && (viewingHistoryEntry && viewingHistoryEntry.files && viewingHistoryEntry.files.length) > 0">
+                <h4>Files (<span x-text="(viewingHistoryEntry && viewingHistoryEntry.files && viewingHistoryEntry.files.length)"></span>)</h4>
+                <template x-for="(file, idx) in (viewingHistoryEntry && viewingHistoryEntry.files)" :key="file.id">
                     <div class="history-detail-content" style="margin-bottom: 1rem;">
                         <div class="history-detail-file-header">
                             <div>
@@ -314,14 +314,14 @@
             </p>
             <div class="restore-info">
                 <div class="restore-info-item">
-                    <strong>Title:</strong> <span x-text="restoringHistoryEntry?.title"></span>
+                    <strong>Title:</strong> <span x-text="(restoringHistoryEntry && restoringHistoryEntry.title)"></span>
                 </div>
                 <div class="restore-info-item">
-                    <strong>Version from:</strong> <span x-text="formatDate(restoringHistoryEntry?.created_at)"></span>
+                    <strong>Version from:</strong> <span x-text="formatDate((restoringHistoryEntry && restoringHistoryEntry.created_at))"></span>
                 </div>
                 <div class="restore-info-item"
-                    x-show="restoringHistoryEntry?.files && restoringHistoryEntry.files.length > 0">
-                    <strong>Files:</strong> <span x-text="restoringHistoryEntry?.files?.length"></span>
+                    x-show="(restoringHistoryEntry && restoringHistoryEntry.files) && restoringHistoryEntry.files.length > 0">
+                    <strong>Files:</strong> <span x-text="(restoringHistoryEntry && restoringHistoryEntry.files && restoringHistoryEntry.files.length)"></span>
                 </div>
             </div>
             <div class="restore-notice">
@@ -355,7 +355,7 @@
         <div class="modal-header" style="border-bottom: 1px solid var(--snipo-border);">
             <div style="display: flex; align-items: center; gap: 0.75rem;">
                 <div
-                    :style="`width: 40px; height: 40px; border-radius: 50%; background: rgba(var(${tokenPasswordAction === 'delete' ? '--snipo-danger-rgb' : '--snipo-primary-rgb'}), 0.1); display: flex; align-items: center; justify-content: center;`">
+                    :style="tokenPasswordIconStyle()">
                     <template x-if="tokenPasswordAction === 'delete'">
                         <svg viewBox="0 0 24 24" fill="none" stroke="var(--snipo-danger)" stroke-width="2" width="20"
                             height="20">
@@ -394,7 +394,7 @@
                 <input type="password" x-model="tokenPassword" @keyup.enter="confirmTokenPassword()"
                     placeholder="Enter your password"
                     style="width: 100%; padding: 0.625rem 0.875rem; border: 1px solid var(--snipo-border); border-radius: 6px; font-size: var(--text-body);"
-                    x-init="$nextTick(() => tokenPasswordAction !== null && $el.focus())">
+                    x-init="focusWhenTokenPasswordOpen($el)">
             </div>
         </div>
         <div class="modal-footer"
@@ -466,7 +466,7 @@
                 <input type="password" x-model="disableLoginPassword" @keyup.enter="confirmDisableLoginPassword()"
                     placeholder="Enter your password"
                     style="width: 100%; padding: 0.625rem 0.875rem; border: 1px solid var(--snipo-border); border-radius: 6px; font-size: var(--text-body);"
-                    x-init="$nextTick(() => showDisableLoginPassword && $el.focus())">
+                    x-init="focusWhenDisableLoginOpen($el)">
             </div>
         </div>
         <div class="modal-footer"

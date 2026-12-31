@@ -20,6 +20,16 @@ theme.init();
 // When Alpine auto-starts it will fire this event and our components
 // will be registered in time.
 document.addEventListener('alpine:init', () => {
+  // @alpinejs/csp prohibits x-html; safe-html keeps sanitized/escaped HTML explicit.
+  Alpine.directive('safe-html', (el, { expression }, { evaluateLater, effect }) => {
+    const getHtml = evaluateLater(expression);
+    effect(() => {
+      getHtml(value => {
+        el.innerHTML = value ?? '';
+      });
+    });
+  });
+
   initAppStore(Alpine);
   initSnippetsApp(Alpine);
   initLoginForm(Alpine);

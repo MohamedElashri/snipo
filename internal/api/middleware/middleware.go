@@ -87,7 +87,7 @@ func SecurityHeaders(next http.Handler) http.Handler {
 			// Full CSP for web UI routes
 			w.Header().Set("Content-Security-Policy", strings.Join([]string{
 				"default-src 'self'",
-				"script-src 'self' 'unsafe-eval'", // unsafe-eval required by Alpine.js standard build
+				"script-src 'self'",
 				"style-src 'self' 'unsafe-inline'",
 				"img-src 'self' data: blob:",
 				"font-src 'self'",
