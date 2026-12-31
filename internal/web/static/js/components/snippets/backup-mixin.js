@@ -136,13 +136,16 @@ export const backupMixin = {
   async loadS3Status() {
     try {
       const result = await api.get('/api/v1/backup/s3/status');
-      if (result) {
+      if (result && !result.error) {
         this.s3Status = result;
         if (result.enabled) {
           await this.loadS3Backups();
         }
+      } else {
+        this.s3Status = { enabled: false };
       }
     } catch (err) {
+      this.s3Status = { enabled: false };
       console.error('Failed to load S3 status:', err);
     }
   },

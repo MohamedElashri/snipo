@@ -48,8 +48,10 @@ export const settingsMixin = {
 
   async loadApiTokens() {
     const result = await api.get('/api/v1/tokens');
-    if (result) {
+    if (result && !result.error) {
       this.apiTokens = Array.isArray(result) ? result : [];
+    } else if (result?.error?.code === 'NOT_FOUND') {
+      this.apiTokens = [];
     }
   },
 
