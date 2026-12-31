@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Snippy:** Limit API response bodies to 32 MiB and truncate non-JSON error responses to 512 bytes.
 - **Snippy:** Hide API key input when stdin is a terminal in `snippy config`, and validate server URLs require `http:`/`https:` without embedded credentials.
 - **Snippy:** Create `~/.config/snipo` with mode `0700`, write `config.json` atomically with mode `0600`, and tighten loose permissions on existing config directories and files.
+- **Chrome and Firefox:** Stop reading the API key in the content script; query the background script for a boolean configuration status instead.
 
 ## [2.2.10] - 2026-12-31
 

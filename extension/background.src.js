@@ -109,6 +109,13 @@ chrome.windows?.onRemoved.addListener(windowId => removeSaveDrafts(record => rec
 chrome.tabs.onRemoved?.addListener(tabId => removeSaveDrafts(record => record.dialogTabId === tabId));
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.action === 'getConfigurationStatus') {
+        if (sender.id !== chrome.runtime.id) return;
+        chrome.storage.sync.get(['instanceUrl', 'apiKey'])
+            .then(config => sendResponse({ configured: Boolean(config.instanceUrl?.trim() && config.apiKey?.trim()) }))
+            .catch(() => sendResponse({ configured: false }));
+        return true;
+    }
     if (request.action === 'openSaveDialog') {
         if (sender.id !== chrome.runtime.id || !sender.tab) return;
         openSaveDialog({ code: request.code, language: request.language, title: request.title }, sender.tab)
