@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/netip"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -250,20 +251,24 @@ func RequireAuthWithSettings(authService *auth.Service, tokenRepo *repository.To
 	}
 }
 
+const defaultMaxRateLimitEntries = 10000
+
 // RateLimiter implements a simple in-memory rate limiter
 type RateLimiter struct {
-	requests map[string][]time.Time
-	mu       sync.RWMutex
-	limit    int
-	window   time.Duration
+	requests   map[string][]time.Time
+	mu         sync.RWMutex
+	limit      int
+	window     time.Duration
+	maxEntries int
 }
 
 // NewRateLimiter creates a new rate limiter
 func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 	rl := &RateLimiter{
-		requests: make(map[string][]time.Time),
-		limit:    limit,
-		window:   window,
+		requests:   make(map[string][]time.Time),
+		limit:      limit,
+		window:     window,
+		maxEntries: defaultMaxRateLimitEntries,
 	}
 
 	// Start cleanup goroutine
@@ -290,16 +295,65 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 
 		if len(recent) >= rl.limit {
 			rl.mu.Unlock()
-			w.Header().Set("Retry-After", "60")
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(rl.window)))
 			http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
 			return
 		}
 
+		evictRateLimitEntries(rl.requests, ip, now, rl.window, rl.maxEntries)
 		rl.requests[ip] = append(recent, now)
 		rl.mu.Unlock()
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+func retryAfterSeconds(window time.Duration) int {
+	if window <= 0 {
+		return 1
+	}
+	secs := int(window / time.Second)
+	if window%time.Second != 0 {
+		secs++
+	}
+	if secs < 1 {
+		secs = 1
+	}
+	return secs
+}
+
+// evictRateLimitEntries prunes expired entries and, if the map is still full,
+// drops the key with the oldest recent request before inserting a new key.
+func evictRateLimitEntries(requests map[string][]time.Time, key string, now time.Time, window time.Duration, maxEntries int) {
+	if maxEntries <= 0 {
+		maxEntries = defaultMaxRateLimitEntries
+	}
+	if _, exists := requests[key]; exists || len(requests) < maxEntries {
+		return
+	}
+
+	var oldestKey string
+	var oldestTime time.Time
+	for k, times := range requests {
+		var newest time.Time
+		for _, t := range times {
+			if now.Sub(t) < window && (newest.IsZero() || t.After(newest)) {
+				newest = t
+			}
+		}
+		if newest.IsZero() {
+			delete(requests, k)
+			continue
+		}
+		if oldestKey == "" || newest.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = newest
+		}
+	}
+
+	if len(requests) >= maxEntries && oldestKey != "" {
+		delete(requests, oldestKey)
+	}
 }
 
 // cleanup periodically removes old entries
