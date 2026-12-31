@@ -21,9 +21,10 @@ The standard image runs as UID 1000 and stores persistent state in `/data`.
 The supplied Compose file uses a named volume, a read-only root filesystem,
 dropped capabilities, and a temporary `/tmp`.
 
-To use the hardened image, replace the image tag with `:hardened`. It runs as
-UID 65532. Bind-mounted data directories must be writable by the corresponding
-UID:
+To use the hardened image, replace the image tag with `:latest-hardened` and
+set the Compose service's `user` to `"65532:65532"`. The data directory must be
+writable by UID 65532. For a bind mount, adjust the ownership of your data
+directory if needed:
 
 ```bash
 sudo chown -R 65532:65532 ./snipo-data
@@ -76,11 +77,12 @@ For a subpath such as `https://example.com/snipo`, set:
 SNIPO_BASE_PATH=/snipo
 ```
 
-The proxy must strip the prefix before forwarding:
+Keep the prefix when forwarding to Snipo. In Nginx, omit the trailing slash on
+`proxy_pass` so Snipo receives `/snipo/...`:
 
 ```bash
 location /snipo/ {
-    proxy_pass http://127.0.0.1:8080/;
+    proxy_pass http://127.0.0.1:8080;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $remote_addr;
@@ -88,7 +90,8 @@ location /snipo/ {
 }
 ```
 
-Do not add a trailing slash to `SNIPO_BASE_PATH`.
+Do not add a trailing slash to `SNIPO_BASE_PATH`. With the supplied Compose
+file, set it in `.env`.
 
 ## Authentication
 
@@ -174,8 +177,15 @@ Use a dedicated bucket credential with only the permissions Snipo needs.
 | `SNIPO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error` |
 | `SNIPO_LOG_FORMAT` | `json` | `json` or `text` |
 
-`GET /ping` checks the process; `GET /health` also checks the database. The
-binary provides `snipo health` for container health checks.
+HTTP request logs use `debug` for responses below 500 and `error` for 5xx
+responses. The default `info` level still includes startup, shutdown, warnings,
+and errors. Set `SNIPO_LOG_LEVEL=debug` to log every request. With the supplied
+Compose file, set the log level and format in `.env`, then run
+`docker compose up -d`. A reverse proxy's access logs are configured on the proxy.
+
+`GET /ping` checks the process; `GET /health` also checks the database. Both
+routes are under `SNIPO_BASE_PATH` when it is set. The container probe,
+`snipo health`, calls `/ping` using the configured host, port, and base path.
 
 ## Upgrade and backup
 

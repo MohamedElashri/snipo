@@ -7,10 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Remove unconditional router traces. Log routine HTTP requests at debug level
+  and 5xx responses at error level. Set `SNIPO_LOG_LEVEL=debug` to see every
+  request, including unmatched routes.
+- Read the log level, log format, and base path from `.env` in Docker Compose.
+
 ### Fixed
 
+- Make `snipo health` probe the configured host, port, and base path.
 - **Snippy:** Keep drafts bound to the selected snippet when requests finish out
   of order, and preserve the primary content and language when editing a secondary file.
+- Correct the Nginx subpath example and the hardened image tag and user in the
+  deployment guide.
 
 ## [2.2.9] - 2026-12-25
 
