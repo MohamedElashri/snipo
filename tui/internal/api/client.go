@@ -167,7 +167,7 @@ func (c *Client) ListSnippets(page, limit int, query string, tagIDs, folderIDs [
 
 func (c *Client) GetSnippet(id string) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("GET", fmt.Sprintf("/api/v1/snippets/%s", id), nil, &response); err != nil {
+	if err := c.doRequest("GET", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), nil, &response); err != nil {
 		return nil, err
 	}
 
@@ -205,7 +205,7 @@ func (c *Client) CreateSnippet(input SnippetInput) (*Snippet, error) {
 
 func (c *Client) UpdateSnippet(id string, input SnippetInput) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("PUT", fmt.Sprintf("/api/v1/snippets/%s", id), input, &response); err != nil {
+	if err := c.doRequest("PUT", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), input, &response); err != nil {
 		return nil, err
 	}
 
@@ -223,12 +223,12 @@ func (c *Client) UpdateSnippet(id string, input SnippetInput) (*Snippet, error) 
 }
 
 func (c *Client) DeleteSnippet(id string) error {
-	return c.doRequest("DELETE", fmt.Sprintf("/api/v1/snippets/%s", id), nil, nil)
+	return c.doRequest("DELETE", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), nil, nil)
 }
 
 func (c *Client) ToggleFavorite(id string) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("POST", fmt.Sprintf("/api/v1/snippets/%s/favorite", id), nil, &response); err != nil {
+	if err := c.doRequest("POST", fmt.Sprintf("/api/v1/snippets/%s/favorite", url.PathEscape(id)), nil, &response); err != nil {
 		return nil, err
 	}
 
