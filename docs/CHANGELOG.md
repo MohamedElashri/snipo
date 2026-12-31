@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Make `snipo health` probe the configured host, port, and base path.
+- **Snippy:** Keep drafts bound to the selected snippet when requests finish out
+  of order, and preserve the primary content and language when editing a secondary file.
 - Correct the Nginx subpath example and the hardened image tag and user in the
   deployment guide.
 
