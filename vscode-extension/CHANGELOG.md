@@ -2,6 +2,10 @@
 
 Changes below apply to Snipo's VS Code extension.
 
+## [Unreleased]
+
+- **Security:** Validate server URLs and tokens before connecting, warn before sending tokens over non-loopback HTTP, and verify the snippet-list JSON shape during connection checks.
+
 ## [2.2.10] - 2026-12-31
 
 - Find matches in saved filenames and secondary files, load more results, and pick a saved file to open or insert.
