@@ -18,7 +18,17 @@ func TestEmbeddedPagesRender(t *testing.T) {
 			if !strings.Contains(recorder.Body.String(), `/snipo/static/v/`+assetVersion+`/css/main.css`) {
 				t.Fatal("assets must respect the deployment base path")
 			}
-			if page == "index.html" && !strings.Contains(recorder.Body.String(), `class="settings-page"`) {
+			body := recorder.Body.String()
+			if !strings.Contains(body, `src="/snipo/static/v/`+assetVersion+`/js/bootstrap.js"`) {
+				t.Fatal("layout must load the external bootstrap script")
+			}
+			for _, part := range strings.Split(body, "<script")[1:] {
+				tag, _, _ := strings.Cut(part, ">")
+				if !strings.Contains(tag, "src=") {
+					t.Fatalf("layout must not contain inline executable script tags: <script%s>", tag)
+				}
+			}
+			if page == "index.html" && !strings.Contains(body, `class="settings-page"`) {
 				t.Fatal("workspace settings template was not composed")
 			}
 		})

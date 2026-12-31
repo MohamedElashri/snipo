@@ -150,7 +150,6 @@ func TestSecurityHeaders_API(t *testing.T) {
 	headers := map[string]string{
 		"X-Content-Type-Options":    "nosniff",
 		"X-Frame-Options":           "DENY",
-		"X-XSS-Protection":          "1; mode=block",
 		"Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 		"Referrer-Policy":           "strict-origin-when-cross-origin",
 	}
@@ -159,6 +158,9 @@ func TestSecurityHeaders_API(t *testing.T) {
 		if val := rr.Header().Get(header); !strings.Contains(val, expected) {
 			t.Errorf("expected %s to contain '%s', got '%s'", header, expected, val)
 		}
+	}
+	if val := rr.Header().Get("X-XSS-Protection"); val != "" {
+		t.Errorf("expected deprecated X-XSS-Protection header to be omitted, got %q", val)
 	}
 }
 
@@ -181,8 +183,28 @@ func TestSecurityHeaders_Web(t *testing.T) {
 	if !strings.Contains(csp, "default-src 'self'") {
 		t.Errorf("expected permissive CSP for web routes, got: %s", csp)
 	}
-	if !strings.Contains(csp, "script-src") {
-		t.Error("expected script-src in web CSP")
+	directives := make(map[string]string)
+	for _, part := range strings.Split(csp, ";") {
+		part = strings.TrimSpace(part)
+		if name, value, ok := strings.Cut(part, " "); ok {
+			directives[name] = value
+		}
+	}
+	scriptSrc := directives["script-src"]
+	if scriptSrc != "'self' 'unsafe-eval'" {
+		t.Errorf("expected script-src %q, got %q", "'self' 'unsafe-eval'", scriptSrc)
+	}
+	if strings.Contains(scriptSrc, "'unsafe-inline'") || strings.Contains(scriptSrc, "blob:") {
+		t.Errorf("script-src must not allow unsafe-inline or blob:, got %q", scriptSrc)
+	}
+	if directives["worker-src"] != "'self' blob:" {
+		t.Errorf("expected worker-src %q, got %q", "'self' blob:", directives["worker-src"])
+	}
+	if directives["object-src"] != "'none'" {
+		t.Errorf("expected object-src %q, got %q", "'none'", directives["object-src"])
+	}
+	if val := rr.Header().Get("X-XSS-Protection"); val != "" {
+		t.Errorf("expected deprecated X-XSS-Protection header to be omitted, got %q", val)
 	}
 }
 
