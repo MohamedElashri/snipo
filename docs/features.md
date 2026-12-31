@@ -62,9 +62,12 @@ also served at `/api/v1/openapi.json`.
 ## Backups
 
 Settings can export JSON or ZIP and import using `replace`, `merge`, or `skip`.
-Supplying a backup password produces an AES-256-GCM encrypted `.enc` file.
-Restoration requires the password and the same `SNIPO_ENCRYPTION_SALT` used for
-export; see [Data and backups](../SECURITY.md#data-and-backups).
+Local and S3 restores show import counts and any reported errors in Settings.
+**Replace all** asks for confirmation and rolls back if restoration fails.
+Supplying a backup password produces an AES-256-GCM encrypted `.enc` file
+with its own random salt. Legacy v1 encrypted exports also require the
+`SNIPO_ENCRYPTION_SALT` used at export time; see
+[Data and backups](../SECURITY.md#data-and-backups).
 
 S3-compatible storage can upload, list, restore, and delete backups when its
 environment variables are configured. See the [deployment guide](deployment.md#s3-backups).
@@ -131,6 +134,10 @@ the same title. In VS Code, use the **Notes** view and
 **Snipo: Save Note**. In the terminal, use **Tab** to switch to Notes and **n**
 to create a note.
 
+If a note changes while you edit it in VS Code or Snippy, review the latest
+saved note before saving again. Your draft stays open, and saving against the
+reviewed revision uses the newer sharing settings.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
@@ -171,7 +178,8 @@ so the same form works across clients.
 - In **Snippy**, press `t` in the snippet list. Use F2/F3 to switch files, F4 to
   copy, and Ctrl+S to save the draft.
 - In **VS Code**, run **Snipo: Use Template**. Review files, open them as untitled
-  editors, insert a file, or save the bundle to Snipo.
+  editors, insert a file, or save the bundle to Snipo. When you open, insert,
+  or update a saved multi-file snippet, choose the file by name.
 - In **Chrome and Firefox**, use the template picker in interactive **Save to
   Snipo**. A template can prefill fields from selected text, the page title,
   or the source URL.

@@ -9,12 +9,13 @@ import (
 
 // APIRateLimiter implements rate limiting for API endpoints with proper headers
 type APIRateLimiter struct {
-	requests   map[string][]time.Time // key = IP or token ID
+	requests   map[string][]time.Time // key = (IP or token ID) + ":" + permission
 	mu         sync.RWMutex
 	readLimit  int // requests per hour for read operations
 	writeLimit int // requests per hour for write operations
 	adminLimit int // requests per hour for admin operations
 	window     time.Duration
+	maxEntries int
 }
 
 // RateLimitConfig holds rate limit configuration
@@ -46,6 +47,7 @@ func NewAPIRateLimiter(config RateLimitConfig) *APIRateLimiter {
 		writeLimit: config.WriteLimit,
 		adminLimit: config.AdminLimit,
 		window:     config.Window,
+		maxEntries: defaultMaxRateLimitEntries,
 	}
 
 	// Start cleanup goroutine
@@ -71,15 +73,16 @@ func (rl *APIRateLimiter) RateLimitByPermission(permission string) func(http.Han
 				limit = rl.readLimit
 			}
 
-			// Get identifier (token ID or IP)
+			// Get identifier (token ID or IP) and scope bucket by permission level
 			identifier := rl.getIdentifier(r)
+			key := identifier + ":" + permission
 			now := time.Now()
 
 			rl.mu.Lock()
 
-			// Clean old requests for this identifier
+			// Clean old requests for this bucket
 			var recent []time.Time
-			for _, t := range rl.requests[identifier] {
+			for _, t := range rl.requests[key] {
 				if now.Sub(t) < rl.window {
 					recent = append(recent, t)
 				}
@@ -101,11 +104,14 @@ func (rl *APIRateLimiter) RateLimitByPermission(permission string) func(http.Han
 				return
 			}
 
+			// Evict expired or oldest entries before adding a new bucket key
+			evictRateLimitEntries(rl.requests, key, now, rl.window, rl.maxEntries)
+
 			// Add current request
-			rl.requests[identifier] = append(recent, now)
+			rl.requests[key] = append(recent, now)
 
 			// Calculate remaining after adding this request
-			remaining := limit - len(rl.requests[identifier])
+			remaining := limit - len(rl.requests[key])
 
 			// Set rate limit headers
 			reset := now.Add(rl.window).Unix()
@@ -120,16 +126,16 @@ func (rl *APIRateLimiter) RateLimitByPermission(permission string) func(http.Han
 	}
 }
 
-// getIdentifier returns a unique identifier for rate limiting
-// Uses token ID if available (for more accurate per-user limits), otherwise IP
+// getIdentifier returns a unique identifier for rate limiting.
+// Uses token ID if available (ignoring synthetic ID 0 from disable_login mode), otherwise IP.
 func (rl *APIRateLimiter) getIdentifier(r *http.Request) string {
 	// Try to get token from context
 	token := GetTokenFromContext(r.Context())
-	if token != nil {
+	if token != nil && token.ID != 0 {
 		return fmt.Sprintf("token:%d", token.ID)
 	}
 
-	// Fall back to IP address (for session-based auth)
+	// Fall back to IP address (for session-based auth and anonymous access)
 	return "ip:" + getClientIP(r)
 }
 

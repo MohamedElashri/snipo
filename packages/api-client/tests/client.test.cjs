@@ -84,3 +84,32 @@ test('absolute wrapper endpoints cannot send a token outside the configured orig
  await assert.rejects(client.client.get('https://other.test/api/v1/snippets'),/configured Snipo origin/);
  assert.equal(requests,0);
 });
+
+test('rejects embedded URL credentials in baseURL and absolute endpoints', async () => {
+ let requests = 0;
+ global.fetch = async () => { requests++; return Response.json({ data: [] }); };
+ const withUser = new SnipoClient({ baseURL: 'https://user:pass@snipo.test/base', token: 'test-only-token' });
+ await assert.rejects(withUser.client.get('/api/v1/snippets'), /without credentials/);
+ const withPass = new SnipoClient({ baseURL: 'https://:pass@snipo.test/base', token: 'test-only-token' });
+ await assert.rejects(withPass.client.get('/api/v1/snippets'), /without credentials/);
+ const clean = new SnipoClient({ baseURL: 'https://snipo.test/base', token: 'test-only-token' });
+ await assert.rejects(clean.client.get('https://user:pass@snipo.test/base/api/v1/snippets'), /configured Snipo origin/);
+ assert.equal(requests, 0);
+});
+
+test('enforces subpath boundaries for absolute and traversal endpoints', async () => {
+ const seen = [];
+ global.fetch = async (url) => { seen.push(url); return Response.json({ data: [] }); };
+ const client = new SnipoClient({ baseURL: 'https://snipo.test/base/', token: 'test-only-token' });
+ await client.client.get('https://snipo.test/base/api/v1/snippets');
+ await client.client.get('https://snipo.test/base');
+ assert.deepEqual(seen, [
+   'https://snipo.test/base/api/v1/snippets',
+   'https://snipo.test/base',
+ ]);
+ await assert.rejects(client.client.get('https://snipo.test/base2/api/v1/snippets'), /base path/);
+ await assert.rejects(client.client.get('https://snipo.test/api/v1/snippets'), /base path/);
+ await assert.rejects(client.client.get('https://snipo.test/base/../other/api/v1/snippets'), /base path/);
+ await assert.rejects(client.client.get('/../other/api/v1/snippets'), /base path/);
+ assert.equal(seen.length, 2);
+});

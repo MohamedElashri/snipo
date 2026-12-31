@@ -8,7 +8,7 @@ export function renderMarkdownWithCopy(content) {
 
   try {
     const preview = document.createElement('template');
-    preview.innerHTML = sanitizeHTML(marked.parse(content));
+    preview.innerHTML = sanitizeHTML(marked.parse(content, { breaks: true, gfm: true }));
     for (const code of preview.content.querySelectorAll('pre > code')) {
       const block = document.createElement('div');
       block.className = 'markdown-code-block';

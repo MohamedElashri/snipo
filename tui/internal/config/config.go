@@ -19,8 +19,11 @@ func GetConfigPath() (string, error) {
 	}
 
 	configDir := filepath.Join(homeDir, ".config", "snipo")
-	if err := os.MkdirAll(configDir, 0755); err != nil {
+	if err := os.MkdirAll(configDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create config directory: %w", err)
+	}
+	if err := os.Chmod(configDir, 0700); err != nil {
+		return "", fmt.Errorf("failed to secure config directory: %w", err)
 	}
 
 	return filepath.Join(configDir, "config.json"), nil
@@ -30,6 +33,12 @@ func Load() (*Config, error) {
 	configPath, err := GetConfigPath()
 	if err != nil {
 		return nil, err
+	}
+
+	if info, err := os.Lstat(configPath); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0077 != 0 {
+		if err := os.Chmod(configPath, 0600); err != nil {
+			return nil, fmt.Errorf("failed to secure config file: %w", err)
+		}
 	}
 
 	data, err := os.ReadFile(configPath)
@@ -59,9 +68,38 @@ func (c *Config) Save() error {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
+	configDir := filepath.Dir(configPath)
+	tmpFile, err := os.CreateTemp(configDir, ".config-*.tmp")
+	if err != nil {
+		return fmt.Errorf("failed to create temp config file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmpFile.Chmod(0600); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("failed to set temp config permissions: %w", err)
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
 		return fmt.Errorf("failed to write config: %w", err)
 	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("failed to sync config: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("failed to close temp config: %w", err)
+	}
+	if err := os.Rename(tmpPath, configPath); err != nil {
+		return fmt.Errorf("failed to replace config: %w", err)
+	}
+	cleanup = false
 
 	return nil
 }
