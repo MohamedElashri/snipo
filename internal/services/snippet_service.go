@@ -267,7 +267,7 @@ func (s *SnippetService) GetByIDPublic(ctx context.Context, id string) (*models.
 		return nil, err
 	}
 
-	if snippet == nil || !snippet.IsPublic || snippet.DeletedAt != nil {
+	if snippet == nil || !snippet.IsPublic || snippet.DeletedAt != nil || snippet.IsArchived || snippet.IsExpired() {
 		return nil, ErrSnippetNotFound
 	}
 
