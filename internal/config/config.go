@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -172,8 +173,11 @@ func Load() (*Config, error) {
 			}
 			sessionSecret = secret
 			cfg.Auth.SessionSecretGenerated = true
-			if err := os.MkdirAll(filepath.Dir(secretFilePath), 0700); err == nil {
-				_ = os.WriteFile(secretFilePath, []byte(sessionSecret), 0600)
+			if err := os.MkdirAll(filepath.Dir(secretFilePath), 0700); err != nil {
+				return nil, fmt.Errorf("failed to create directory for session secret: %w", err)
+			}
+			if err := os.WriteFile(secretFilePath, []byte(sessionSecret), 0600); err != nil {
+				return nil, fmt.Errorf("failed to persist session secret: %w", err)
 			}
 		}
 	}
@@ -197,8 +201,11 @@ func Load() (*Config, error) {
 			encryptionSalt = salt
 			cfg.Auth.EncryptionSaltGenerated = true
 			// Persist the generated salt so it survives restarts
-			if err := os.MkdirAll(filepath.Dir(saltFilePath), 0700); err == nil {
-				_ = os.WriteFile(saltFilePath, []byte(encryptionSalt), 0600)
+			if err := os.MkdirAll(filepath.Dir(saltFilePath), 0700); err != nil {
+				return nil, fmt.Errorf("failed to create directory for encryption salt: %w", err)
+			}
+			if err := os.WriteFile(saltFilePath, []byte(encryptionSalt), 0600); err != nil {
+				return nil, fmt.Errorf("failed to persist encryption salt: %w", err)
 			}
 		}
 	}

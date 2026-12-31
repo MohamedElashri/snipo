@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 
+	"github.com/MohamedElashri/snipo/internal/api/middleware"
 	"github.com/MohamedElashri/snipo/internal/auth"
 	"github.com/MohamedElashri/snipo/internal/repository"
 	"github.com/MohamedElashri/snipo/internal/validation"
@@ -52,7 +54,14 @@ func (h *SettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 				Error(w, r, http.StatusForbidden, "PASSWORD_REQUIRED", "Password is required to change the login setting")
 				return
 			}
-			if !h.authService.VerifyPassword(input.Password) {
+			valid, delay := h.authService.VerifyPasswordWithDelay(input.Password, middleware.ClientIP(r))
+			if delay > 0 {
+				w.Header().Set("Retry-After", fmt.Sprintf("%d", int(delay.Seconds())+1))
+				Error(w, r, http.StatusTooManyRequests, "RATE_LIMITED",
+					fmt.Sprintf("Too many failed attempts. Please wait %d seconds.", int(delay.Seconds())+1))
+				return
+			}
+			if !valid {
 				Error(w, r, http.StatusForbidden, "INVALID_PASSWORD", "Invalid password")
 				return
 			}

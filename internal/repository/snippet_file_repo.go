@@ -10,11 +10,11 @@ import (
 
 // SnippetFileRepository handles snippet file database operations
 type SnippetFileRepository struct {
-	db *sql.DB
+	db DBTX
 }
 
 // NewSnippetFileRepository creates a new snippet file repository
-func NewSnippetFileRepository(db *sql.DB) *SnippetFileRepository {
+func NewSnippetFileRepository(db DBTX) *SnippetFileRepository {
 	return &SnippetFileRepository{db: db}
 }
 

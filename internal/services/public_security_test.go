@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/MohamedElashri/snipo/internal/repository"
 	"github.com/MohamedElashri/snipo/internal/testutil"
@@ -38,5 +39,36 @@ func TestTrashRevokesPublicAccess(t *testing.T) {
 	}
 	if _, err = svc.GetByIDPublic(ctx, snippet.ID); err != nil {
 		t.Fatal("restored public snippet unavailable", err)
+	}
+}
+
+func TestExpiredAndArchivedSnippetsBlockPublicAccess(t *testing.T) {
+	db := testutil.TestDB(t)
+	db.SetMaxOpenConns(1)
+	repo := repository.NewSnippetRepository(db)
+	svc := NewSnippetService(repo, testutil.TestLogger())
+	ctx := testutil.TestContext()
+
+	past := time.Now().UTC().Add(-time.Hour)
+	expired, err := svc.Create(ctx, &models.SnippetInput{
+		Title: "Expired public", Content: "no longer public", Language: "plaintext",
+		IsPublic: true, ExpiresAt: &past,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.GetByIDPublic(ctx, expired.ID); !errors.Is(err, ErrSnippetNotFound) {
+		t.Fatalf("expired snippet still public: %v", err)
+	}
+
+	archived, err := svc.Create(ctx, &models.SnippetInput{
+		Title: "Archived public", Content: "hidden when archived", Language: "plaintext",
+		IsPublic: true, IsArchived: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.GetByIDPublic(ctx, archived.ID); !errors.Is(err, ErrSnippetNotFound) {
+		t.Fatalf("archived snippet still public: %v", err)
 	}
 }
