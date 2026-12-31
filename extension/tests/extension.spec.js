@@ -191,7 +191,7 @@ test('connection check accepts an empty Snipo library', async ({ page, context, 
   const instanceUrl = 'https://snipo.test/library';
   const endpoint = instanceUrl + '/api/v1/snippets?limit=1';
   await page.route(endpoint, route => route.fulfill({ json: {
-    data: null, pagination: { page: 1, limit: 1, total: 0, totalPages: 0 },
+    data: null, pagination: { page: 1, limit: 1, total: 0, totalPages: 1 },
   } }));
   await page.goto(`chrome-extension://${extensionId}/options/options.html`);
   await expect(page.locator('#connection-text')).toHaveText('Not Configured');
