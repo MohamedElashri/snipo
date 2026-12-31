@@ -42,6 +42,8 @@ export type PickerSnippet = Snippet & { is_summary?: boolean; preview?: string; 
 
 const searchPageSize = 20;
 
+export class NoteConflictError extends Error {}
+
 export class SnipoAPI {
     private client: SnipoClient;
     private context?: vscode.ExtensionContext;
@@ -262,6 +264,17 @@ export class SnipoAPI {
             vscode.window.showInformationMessage(snippet.kind === 'note' ? 'Note saved to Snipo.' : 'Snippet updated successfully!');
             return snippet;
         } catch (error: any) {
+            const { status, data: response } = error.response ?? {};
+            const details = response?.error?.details;
+            if (data.kind === 'note') {
+                if (status === 409 && response?.error?.code === 'NOTE_CONFLICT') throw new NoteConflictError();
+                const converted = status === 400 && response?.error?.code === 'VALIDATION_ERROR' &&
+                    Array.isArray(details) && details.some(detail => detail?.field === 'kind');
+                if (status === 404 || converted) {
+                    vscode.window.showWarningMessage('This note is no longer available as a note. Your draft is still open.');
+                    return null;
+                }
+            }
             console.error('Error updating snippet', error);
             if (error.response?.status === 401) {
                 vscode.window.showErrorMessage('Snipo API Token is invalid. Please update it in settings.');

@@ -131,6 +131,10 @@ the same title. In VS Code, use the **Notes** view and
 **Snipo: Save Note**. In the terminal, use **Tab** to switch to Notes and **n**
 to create a note.
 
+If a note changes while you edit it in VS Code or Snippy, review the latest
+saved note before saving again. Your draft stays open, and saving against the
+reviewed revision uses the newer sharing settings.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
