@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Harden the Markdown preview sanitizer to reject protocol-relative and backslash-containing URLs, restrict code block classes to `language-*` tokens, and pass explicit `{ breaks: true, gfm: true }` options when rendering snippet Markdown previews.
+
 ## [2.2.10] - 2026-12-31
 
 ### Changed

@@ -27,6 +27,37 @@ exports.checkMarkdownSecurity = async function (page, origin, password) {
     });
     assert.ok(fallback.includes('&lt;img'), 'Missing Markdown parser must fall back to escaped text');
 
+    const sanitized = await victim.evaluate(() => {
+      const app = Alpine.$data(document.querySelector('.app-container'));
+      const html = app.renderMarkdown([
+        '<a id="proto" href="//evil.example.test/x">proto</a>',
+        '<a id="bs-prefix" href="/\\evil.example.test/x">bs</a>',
+        '<a id="bs-mid" href="https://example.test/a\\b">bs2</a>',
+        '<img src="//evil.example.test/p.png" alt="proto-img">',
+        '<img src="\\evil.example.test/p.png" alt="bs-img">',
+        '<a href="/local/path">local</a>',
+        '<a href="#anchor">anchor</a>',
+        '<a href="https://example.test/ok">https</a>',
+        '<code class="evil language-js another">ok</code>',
+        '<code class="evil only-bad">none</code>',
+        'line1\nline2'
+      ].join('\n\n'));
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      const anchors = Array.from(template.content.querySelectorAll('a')).map(a => a.getAttribute('href'));
+      const images = Array.from(template.content.querySelectorAll('img')).map(img => img.getAttribute('src'));
+      const codes = Array.from(template.content.querySelectorAll('code')).map(code => code.getAttribute('class'));
+      return { anchors, images, codes, hasBreak: !!template.content.querySelector('br') };
+    });
+    assert.deepEqual(sanitized.anchors, [null, null, null, '/local/path', '#anchor', 'https://example.test/ok'],
+      'Sanitizer must reject protocol-relative and backslash URLs while allowing safe URLs');
+    assert.deepEqual(sanitized.images, [null, null],
+      'Sanitizer must reject protocol-relative and backslash image sources');
+    assert.deepEqual(sanitized.codes, ['language-js', null],
+      'Sanitizer must restrict code element classes to language-* tokens');
+    assert.equal(sanitized.hasBreak, true,
+      'Markdown preview must render single newlines as breaks');
+
     // A real second loopback server gives the browser a distinct origin on the
     // same site. Requests use normal browser cookie and Fetch Metadata behavior.
     const source = http.createServer((_req, res) => {
