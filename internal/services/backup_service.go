@@ -605,7 +605,7 @@ func (b *BackupService) createZipBackup(data models.BackupData) ([]byte, error) 
 			}
 		} else if len(s.Files) > 0 {
 			for _, f := range s.Files {
-				filename := fmt.Sprintf("snippets/%s/%s", sanitizeFilename(s.Title), f.Filename)
+				filename := fmt.Sprintf("snippets/%s/%s", sanitizeFilename(s.Title), sanitizeFilename(f.Filename))
 				w, err := zw.Create(filename)
 				if err != nil {
 					return nil, err
@@ -666,13 +666,17 @@ func (b *BackupService) clearAllData(ctx context.Context) error {
 	return nil
 }
 
-// sanitizeFilename removes invalid characters from filename
+// sanitizeFilename removes path traversal and invalid characters from a ZIP path segment.
 func sanitizeFilename(name string) string {
-	// Replace invalid characters
-	invalid := []string{"/", "\\", ":", "*", "?", "\"", "<", ">", "|"}
-	result := name
+	result := strings.TrimSpace(name)
+	// Replace invalid characters and path separators.
+	invalid := []string{"/", "\\", ":", "*", "?", "\"", "<", ">", "|", ".."}
 	for _, c := range invalid {
 		result = strings.ReplaceAll(result, c, "_")
+	}
+	result = strings.Trim(result, ". ")
+	if result == "" {
+		result = "item"
 	}
 	// Limit length
 	if len(result) > 50 {
