@@ -82,8 +82,12 @@ func validateSnippetInput(input *models.SnippetInput, allowEmptyBody bool) Valid
 		// Sanitize filename by replacing spaces with underscores
 		input.Files[i].Filename = SanitizeFilename(file.Filename)
 
-		if strings.TrimSpace(file.Filename) == "" {
+		if strings.TrimSpace(input.Files[i].Filename) == "" {
 			errs = append(errs, ValidationError{Field: "files", Message: "Filename is required for all files"})
+		} else if fileErrs := ValidateFilename(input.Files[i].Filename); fileErrs.HasErrors() {
+			for _, fe := range fileErrs {
+				errs = append(errs, ValidationError{Field: "files", Message: fe.Message})
+			}
 		}
 		if len(file.Content) > 1024*1024 { // 1MB limit per file
 			errs = append(errs, ValidationError{Field: "files", Message: "File content must be less than 1MB each"})
@@ -319,7 +323,7 @@ func ValidateFilename(filename string) ValidationErrors {
 		errs = append(errs, ValidationError{Field: "filename", Message: "Filename is required"})
 	} else if utf8.RuneCountInString(filename) > 255 {
 		errs = append(errs, ValidationError{Field: "filename", Message: "Filename must be less than 255 characters"})
-	} else if strings.Contains(filename, "..") || strings.Contains(filename, "/") || strings.Contains(filename, "\\") {
+	} else if filename == "." || strings.Contains(filename, "..") || strings.Contains(filename, "/") || strings.Contains(filename, "\\") {
 		errs = append(errs, ValidationError{Field: "filename", Message: "Filename contains invalid characters"})
 	}
 

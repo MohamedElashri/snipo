@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"strings"
 	"time"
 
@@ -88,10 +89,34 @@ func (s *S3SyncService) ListBackups(ctx context.Context) ([]models.S3BackupInfo,
 	return backups, nil
 }
 
+var ErrInvalidBackupKey = errors.New("invalid backup key")
+
+// ValidateS3BackupKey ensures an S3 object key stays strictly under backups/.
+func ValidateS3BackupKey(key string) error {
+	if key == "" || strings.HasPrefix(key, "/") || strings.Contains(key, "\\") || strings.ContainsRune(key, '\x00') {
+		return ErrInvalidBackupKey
+	}
+	for _, seg := range strings.Split(key, "/") {
+		if seg == ".." {
+			return ErrInvalidBackupKey
+		}
+	}
+	cleaned := path.Clean(key)
+	if !strings.HasPrefix(cleaned, "backups/") {
+		return ErrInvalidBackupKey
+	}
+	return nil
+}
+
 // RestoreFromS3 downloads and restores a backup from S3
 func (s *S3SyncService) RestoreFromS3(ctx context.Context, key string, opts models.ImportOptions) (*models.S3RestoreResult, error) {
 	result := &models.S3RestoreResult{
 		StartedAt: time.Now().UTC(),
+	}
+
+	if err := ValidateS3BackupKey(key); err != nil {
+		result.FinishedAt = time.Now().UTC()
+		return result, err
 	}
 
 	// Download backup from S3
@@ -131,6 +156,9 @@ func (s *S3SyncService) RestoreFromS3(ctx context.Context, key string, opts mode
 
 // DeleteBackup removes a backup from S3
 func (s *S3SyncService) DeleteBackup(ctx context.Context, key string) error {
+	if err := ValidateS3BackupKey(key); err != nil {
+		return err
+	}
 	if err := s.storage.Delete(ctx, key); err != nil {
 		return fmt.Errorf("failed to delete backup: %w", err)
 	}

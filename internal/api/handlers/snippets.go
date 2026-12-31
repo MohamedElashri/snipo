@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -410,9 +411,9 @@ func (h *SnippetHandler) GetPublicFile(w http.ResponseWriter, r *http.Request) {
 
 	// If not found in files array, check if it's the legacy single-file content
 	if targetFile == nil && len(snippet.Files) == 0 {
-		// For legacy single-file snippets, use the main content
+		// For legacy single-file snippets, use a safe canonical name rather than reflecting the URL parameter.
 		targetFile = &models.SnippetFile{
-			Filename: filename,
+			Filename: "snippet.txt",
 			Content:  snippet.Content,
 			Language: snippet.Language,
 		}
@@ -424,8 +425,16 @@ func (h *SnippetHandler) GetPublicFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Set appropriate headers for raw file download
+	safeName := targetFile.Filename
+	if safeName == "" {
+		safeName = "snippet.txt"
+	}
+	disposition := mime.FormatMediaType("inline", map[string]string{"filename": safeName})
+	if disposition == "" {
+		disposition = "inline"
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", "inline; filename=\""+filename+"\"")
+	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	// Write the file content

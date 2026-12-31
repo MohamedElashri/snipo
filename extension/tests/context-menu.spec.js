@@ -118,3 +118,54 @@ for (const surface of ['window', 'tab']) {
     expect(messages.some(message => message.action === 'saveDialogClosed')).toBe(true);
   });
 }
+
+test('openSaveDialog strips URL credentials and rejects non-HTTP source URLs', async () => {
+  let clicked;
+  const records = {};
+  const chrome = {
+    runtime: { onInstalled: { addListener() {} }, onMessage: { addListener() {} }, getURL: path => 'chrome-extension://fixture/' + path },
+    contextMenus: { onClicked: { addListener(listener) { clicked = listener; } } },
+    storage: {
+      sync: { get: async () => ({ interactiveMode: true }) },
+      session: {
+        get: async () => ({ ...records }),
+        set: async values => Object.assign(records, values),
+        remove: async key => { delete records[key]; },
+      },
+    },
+    tabs: {
+      sendMessage: async () => { throw new Error('No content script'); },
+      create: async () => ({ id: 2 }),
+    },
+  };
+  const source = fs.readFileSync(require.resolve('../background.src.js'), 'utf8').replace(/^import .*;\n/, '');
+  vm.runInNewContext(source, { chrome, console, URL, crypto: require('node:crypto').webcrypto, SnipoClient: class {} });
+
+  await clicked({ menuItemId: 'save-to-snipo', selectionText: 'snippet' }, { id: 1, title: 'Example', url: 'https://alice:secret@code.test/path?q=1' });
+  await clicked({ menuItemId: 'save-to-snipo', selectionText: 'snippet' }, { id: 2, title: 'Local', url: 'file:///home/alice/secret.txt' });
+
+  const sources = Object.values(records).map(record => record.data.sourceURL);
+  expect(sources).toEqual(['https://code.test/path?q=1', 'unknown']);
+});
+
+test('saveSnippet strips URL credentials and rejects non-HTTP source URLs in default metadata', async () => {
+  let clicked;
+  const saved = [];
+  const chrome = {
+    runtime: { onInstalled: { addListener() {} }, onMessage: { addListener() {} } },
+    contextMenus: { onClicked: { addListener(listener) { clicked = listener; } } },
+    storage: { sync: { get: async () => ({ instanceUrl: 'https://snipo.test', apiKey: 'test' }) } },
+    tabs: { sendMessage: async () => { throw new Error('No receiver'); } },
+  };
+  class Client { async createSnippet(payload) { saved.push(payload); return { id: 'saved' }; } }
+  const source = fs.readFileSync(require.resolve('../background.src.js'), 'utf8').replace(/^import .*;\n/, '');
+  vm.runInNewContext(source, { chrome, console, URL, SnipoClient: Client });
+
+  await clicked({ menuItemId: 'save-to-snipo', selectionText: 'code' }, { id: 1, url: 'https://alice:secret@code.test/page' });
+  await clicked({ menuItemId: 'save-to-snipo', selectionText: 'code' }, { id: 2, url: 'javascript:alert(1)' });
+
+  expect(saved[0].title).toBe('Snippet from code.test');
+  expect(saved[0].description).toBe('Saved from https://code.test/page');
+  expect(saved[1].title).toBe('Snippet from unknown');
+  expect(saved[1].description).toBe('Saved from unknown');
+});
