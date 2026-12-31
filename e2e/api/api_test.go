@@ -90,6 +90,27 @@ func TestE2E_HealthCheck(t *testing.T) {
 	}
 }
 
+func TestE2E_UnmatchedRequestID(t *testing.T) {
+	waitForServer(t)
+	const requestID = "e2e-unmatched-request"
+	req, err := http.NewRequest(http.MethodGet, apiURL()+"/e2e-unmatched", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Request-ID", requestID)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("response status = %d, want 404", resp.StatusCode)
+	}
+	if got := resp.Header.Get("X-Request-ID"); got != requestID {
+		t.Errorf("response request ID = %q, want %q", got, requestID)
+	}
+}
+
 func TestE2E_SnippetFlow(t *testing.T) {
 	waitForServer(t)
 	const title = "E2E Test Snippet"

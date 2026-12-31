@@ -88,7 +88,6 @@ func (r *Router) handle(method, pattern string, handler http.Handler) {
 		handler:  finalHandler,
 		pathSegs: strings.Split(strings.Trim(fullPattern, "/"), "/"),
 	})
-	println("ROUTER TRACE: Registered route", method, fullPattern)
 }
 
 func (r *Router) Get(pattern string, handler http.HandlerFunc) {
@@ -117,7 +116,6 @@ func (r *Router) Mount(pattern string, handler http.Handler) {
 }
 
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	println("ROUTER TRACE: ServeHTTP called for", req.URL.Path)
 	reqPath := strings.Trim(req.URL.Path, "/")
 	reqSegs := strings.Split(reqPath, "/")
 
