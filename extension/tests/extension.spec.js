@@ -186,10 +186,30 @@ test('configuration saves normalized connection fields',async({page,context,exte
   await expect.poll(()=>bg.evaluate(async()=>chrome.storage.sync.get(['instanceUrl','apiKey']))).toEqual({instanceUrl:'https://snipo.test',apiKey:'pasted-token'});
 });
 
+test('connection check accepts an empty Snipo library', async ({ page, context, extensionId }) => {
+  const background = context.serviceWorkers().find(worker => worker.url().includes(extensionId));
+  const instanceUrl = 'https://snipo.test/library';
+  const endpoint = instanceUrl + '/api/v1/snippets?limit=1';
+  await page.route(endpoint, route => route.fulfill({ json: {
+    data: null, pagination: { page: 1, limit: 1, total: 0, totalPages: 1 },
+  } }));
+  await page.goto(`chrome-extension://${extensionId}/options/options.html`);
+  await expect(page.locator('#connection-text')).toHaveText('Not Configured');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('#instanceUrl').fill(instanceUrl);
+  await page.locator('#apiKey').fill('fixture-value');
+  await page.locator('#test-btn').click();
+  await expect(page.locator('#status')).toHaveText('Connection successful!');
+  await page.locator('#save-btn').click();
+  await expect(page.locator('#status')).toHaveText('Connection successful! Settings saved.');
+  await expect.poll(() => background.evaluate(async () => (await chrome.storage.sync.get('instanceUrl')).instanceUrl)).toBe(instanceUrl);
+});
+
 for (const [name, contentType, body] of [
   ['HTML', 'text/html', '<title>Another application</title>'],
   ['malformed JSON', 'application/json', '{"data": ['],
   ['the wrong response shape', 'application/json', '{"data": {"items": []}}'],
+  ['null data without pagination', 'application/json', '{"data": null}'],
 ]) {
   test(`connection check rejects ${name} served with HTTP 200`, async ({ page, context, extensionId }) => {
     const background = context.serviceWorkers().find(worker => worker.url().includes(extensionId));

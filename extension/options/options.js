@@ -68,6 +68,10 @@ async function verifyConnection(instanceUrl, apiKey) {
             try {
                 const result = await response.json();
                 if (Array.isArray(result?.data)) return true;
+                const pagination = result?.pagination;
+                // The Snipo list API uses null for an empty library.
+                if (result?.data === null && pagination?.page === 1 && pagination.limit === 1 &&
+                    pagination.total === 0) return true;
             } catch (error) {
                 if (error.name !== 'SyntaxError') throw error;
             }
