@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scope API rate-limit buckets by permission level, rate-limit anonymous
   `disable_login` requests by client IP instead of a shared bucket, bound
   in-memory rate-limit maps, and report the configured window in `Retry-After`.
+- Replace the single global password verification lock with a bounded semaphore and per-IP in-flight tracking so one client cannot block other logins.
 
 ### Security
 
