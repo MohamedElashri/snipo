@@ -47,10 +47,10 @@ services:
       - SNIPO_HOST=0.0.0.0
       - SNIPO_PORT=8080
       # - SNIPO_TRUST_PROXY=false
-      # - SNIPO_BASE_PATH=/snipo  # For reverse proxy subpath deployment
+      - SNIPO_BASE_PATH=${SNIPO_BASE_PATH:-}
       # - SNIPO_MAX_FILES_PER_SNIPPET=10
-      - SNIPO_LOG_LEVEL=info
-      - SNIPO_LOG_FORMAT=json
+      - SNIPO_LOG_LEVEL=${SNIPO_LOG_LEVEL:-info}
+      - SNIPO_LOG_FORMAT=${SNIPO_LOG_FORMAT:-json}
       # Optional: Database configuration
       # - SNIPO_DB_PATH=/data/snipo.db
       # - SNIPO_DB_MAX_CONNS=1

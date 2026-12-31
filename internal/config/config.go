@@ -98,18 +98,22 @@ type DemoConfig struct {
 	ResetInterval time.Duration
 }
 
+// LoadServer reads HTTP server settings without initializing authentication or storage.
+func LoadServer() ServerConfig {
+	return ServerConfig{
+		Host:               getEnv("SNIPO_HOST", "0.0.0.0"),
+		Port:               getEnvInt("SNIPO_PORT", 8080),
+		ReadTimeout:        getEnvDuration("SNIPO_READ_TIMEOUT", 30*time.Second),
+		WriteTimeout:       getEnvDuration("SNIPO_WRITE_TIMEOUT", 30*time.Second),
+		TrustProxy:         getEnvBool("SNIPO_TRUST_PROXY", false),
+		MaxFilesPerSnippet: getEnvInt("SNIPO_MAX_FILES_PER_SNIPPET", 10),
+		BasePath:           normalizeBasePath(getEnv("SNIPO_BASE_PATH", "")),
+	}
+}
+
 // Load reads configuration from environment variables
 func Load() (*Config, error) {
-	cfg := &Config{}
-
-	// Server
-	cfg.Server.Host = getEnv("SNIPO_HOST", "0.0.0.0")
-	cfg.Server.Port = getEnvInt("SNIPO_PORT", 8080)
-	cfg.Server.ReadTimeout = getEnvDuration("SNIPO_READ_TIMEOUT", 30*time.Second)
-	cfg.Server.WriteTimeout = getEnvDuration("SNIPO_WRITE_TIMEOUT", 30*time.Second)
-	cfg.Server.TrustProxy = getEnvBool("SNIPO_TRUST_PROXY", false)
-	cfg.Server.MaxFilesPerSnippet = getEnvInt("SNIPO_MAX_FILES_PER_SNIPPET", 10)
-	cfg.Server.BasePath = normalizeBasePath(getEnv("SNIPO_BASE_PATH", ""))
+	cfg := &Config{Server: LoadServer()}
 
 	// Database
 	cfg.Database.Path = getEnv("SNIPO_DB_PATH", "/data/snipo.db")

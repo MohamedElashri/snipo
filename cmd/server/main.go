@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -48,7 +50,7 @@ func main() {
 			fmt.Printf("snipo %s (commit: %s)\n", Version, Commit)
 			os.Exit(0)
 		case "health":
-			checkHealth()
+			os.Exit(checkHealth())
 		case "hash-password":
 			hashPassword()
 		default:
@@ -288,20 +290,32 @@ func runMigrations() {
 	logger.Info("migrations completed successfully")
 }
 
-func checkHealth() {
-	// Simple health check for Docker HEALTHCHECK
-	resp, err := http.Get("http://localhost:8080/ping")
+func checkHealth() int {
+	server := config.LoadServer()
+	host, port, err := net.SplitHostPort(server.Addr())
 	if err != nil {
-		os.Exit(1)
+		return 1
+	}
+	switch host {
+	case "0.0.0.0":
+		host = "127.0.0.1"
+	case "::":
+		host = "::1"
+	}
+	endpoint := url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: server.BasePath + "/ping"}
+	client := &http.Client{Timeout: 4 * time.Second, Transport: &http.Transport{}}
+	resp, err := client.Get(endpoint.String())
+	if err != nil {
+		return 1
 	}
 	defer func() {
 		_ = resp.Body.Close()
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		os.Exit(1)
+		return 1
 	}
-	os.Exit(0)
+	return 0
 }
 
 func hashPassword() {
