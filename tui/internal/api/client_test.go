@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -75,6 +76,49 @@ func TestCreateSendsHTMLContentWithoutHTMLEscaping(t *testing.T) {
 	client := NewClient(server.URL, "test-token")
 	if _, err := client.CreateSnippet(SnippetInput{Title: "Notes", Content: content, Language: "html"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSnippetIDIsPathEscaped(t *testing.T) {
+	const id = "../admin/settings?foo=bar#baz"
+	wantEscaped := "/api/v1/snippets/" + url.PathEscape(id)
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.EscapedPath())
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query %q on %s", r.URL.RawQuery, r.URL.String())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"data":{"id":"ok"}}`)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "test-token")
+	if _, err := client.GetSnippet(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.UpdateSnippet(id, SnippetInput{Title: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteSnippet(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.ToggleFavorite(id); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"GET " + wantEscaped,
+		"PUT " + wantEscaped,
+		"DELETE " + wantEscaped,
+		"POST " + wantEscaped + "/favorite",
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("seen = %v, want %v", seen, want)
+	}
+	for i := range want {
+		if seen[i] != want[i] {
+			t.Errorf("request %d = %q, want %q", i, seen[i], want[i])
+		}
 	}
 }
 
