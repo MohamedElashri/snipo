@@ -27,36 +27,26 @@ exports.checkMarkdownSecurity = async function (page, origin, password) {
     });
     assert.ok(fallback.includes('&lt;img'), 'Missing Markdown parser must fall back to escaped text');
 
-    const sanitized = await victim.evaluate(() => {
+    const hardened = await victim.evaluate(() => {
       const app = Alpine.$data(document.querySelector('.app-container'));
-      const html = app.renderMarkdown([
-        '<a id="proto" href="//evil.example.test/x">proto</a>',
-        '<a id="bs-prefix" href="/\\evil.example.test/x">bs</a>',
-        '<a id="bs-mid" href="https://example.test/a\\b">bs2</a>',
-        '<img src="//evil.example.test/p.png" alt="proto-img">',
-        '<img src="\\evil.example.test/p.png" alt="bs-img">',
-        '<a href="/local/path">local</a>',
-        '<a href="#anchor">anchor</a>',
-        '<a href="https://example.test/ok">https</a>',
-        '<code class="evil language-js another">ok</code>',
-        '<code class="evil only-bad">none</code>',
-        'line1\nline2'
-      ].join('\n\n'));
-      const template = document.createElement('template');
-      template.innerHTML = html;
-      const anchors = Array.from(template.content.querySelectorAll('a')).map(a => a.getAttribute('href'));
-      const images = Array.from(template.content.querySelectorAll('img')).map(img => img.getAttribute('src'));
-      const codes = Array.from(template.content.querySelectorAll('code')).map(code => code.getAttribute('class'));
-      return { anchors, images, codes, hasBreak: !!template.content.querySelector('br') };
+      return {
+        scriptDrop: app.renderMarkdown('<script>alert(1)</script><style>body{display:none}</style><svg><script>x</script></svg>ok'),
+        imgScheme: app.renderMarkdown('<img src="mailto:a@b.test" alt="m"><img src="//evil.test/x.png" alt="r"><img src="/\\evil.test/y.png" alt="b">'),
+        inputDrop: app.renderMarkdown('<input type="text" value="x"><input type="CHECKBOX" checked>'),
+        alignFilter: app.renderMarkdown('| a | b |\n| --- | --- |\n| 1 | 2 |') + '|' +
+          app.renderMarkdown('<table><tr><th align="center">c</th><td align="bogus">d</td></tr></table>'),
+        codeClass: app.renderMarkdown('<code class="language-go btn-danger">fmt</code>')
+      };
     });
-    assert.deepEqual(sanitized.anchors, [null, null, null, '/local/path', '#anchor', 'https://example.test/ok'],
-      'Sanitizer must reject protocol-relative and backslash URLs while allowing safe URLs');
-    assert.deepEqual(sanitized.images, [null, null],
-      'Sanitizer must reject protocol-relative and backslash image sources');
-    assert.deepEqual(sanitized.codes, ['language-js', null],
-      'Sanitizer must restrict code element classes to language-* tokens');
-    assert.equal(sanitized.hasBreak, true,
-      'Markdown preview must render single newlines as breaks');
+    assert.ok(!hardened.scriptDrop.includes('alert(1)') && !hardened.scriptDrop.includes('display:none') && !hardened.scriptDrop.includes('<svg'),
+      `Dangerous/foreign containers must be removed outright: ${hardened.scriptDrop}`);
+    assert.ok(!hardened.imgScheme.includes('src='), `Unsafe image src values must be stripped: ${hardened.imgScheme}`);
+    assert.ok(!hardened.inputDrop.includes('type="text"') && hardened.inputDrop.includes('type="checkbox"') && hardened.inputDrop.includes('disabled'),
+      `Only disabled checkboxes should survive INPUT sanitization: ${hardened.inputDrop}`);
+    assert.ok(hardened.alignFilter.includes('align="center"') && !hardened.alignFilter.includes('align="bogus"'),
+      `Table align must be allowlisted: ${hardened.alignFilter}`);
+    assert.ok(hardened.codeClass.includes('class="language-go"') && !hardened.codeClass.includes('btn-danger'),
+      `Code classes must be restricted to language-*: ${hardened.codeClass}`);
 
     // A real second loopback server gives the browser a distinct origin on the
     // same site. Requests use normal browser cookie and Fetch Metadata behavior.

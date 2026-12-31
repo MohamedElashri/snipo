@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Settings validation:** Validate `custom_css` size and block external
   `@import` rules, bound `default_expiration_days`, and validate S3 endpoint
   format and field lengths server-side.
+- **Markdown sanitizer:** Drop dangerous and foreign-content elements outright,
+  separate `href` and `src` URL checks, allow only disabled checkbox inputs,
+  and restrict table `align` and code `class` values.
 
 ## [2.2.10] - 2026-12-31
 

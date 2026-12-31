@@ -118,6 +118,13 @@ const markdownAllowedTags = new Set([
   'TR', 'UL'
 ]);
 
+const markdownDroppedTags = new Set([
+  'SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'APPLET', 'SVG', 'MATH',
+  'NOSCRIPT', 'NOFRAMES', 'NOEMBED', 'TEMPLATE', 'TEXTAREA', 'TITLE', 'XMP'
+]);
+
+const markdownAllowedAlign = new Set(['left', 'center', 'right', 'justify']);
+
 const markdownAllowedAttrs = {
   A: new Set(['href', 'title']),
   ABBR: new Set(['title']),
@@ -128,18 +135,19 @@ const markdownAllowedAttrs = {
   TD: new Set(['align'])
 };
 
-function isSafeMarkdownURL(value) {
+function isSafeMarkdownURL(value, kind = 'href') {
   if (!value) return false;
   const trimmed = value.trim().replace(/[\u0000-\u001F\u007F\s]+/g, '');
   if (trimmed.startsWith('//') || trimmed.includes('\\')) {
     return false;
   }
   if (trimmed.startsWith('#') || trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../')) {
-    return true;
+    return kind !== 'src' || !trimmed.startsWith('#');
   }
   try {
     const url = new URL(trimmed, window.location.origin);
-    return ['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol);
+    const allowed = kind === 'src' ? ['http:', 'https:'] : ['http:', 'https:', 'mailto:', 'tel:'];
+    return allowed.includes(url.protocol);
   } catch (e) {
     return false;
   }
@@ -148,6 +156,14 @@ function isSafeMarkdownURL(value) {
 function sanitizeMarkdownNode(node) {
   if (node.nodeType === Node.TEXT_NODE) return;
   if (node.nodeType !== Node.ELEMENT_NODE) {
+    node.remove();
+    return;
+  }
+
+  // Drop foreign-content and raw-text/executable containers outright to avoid
+  // promoting raw code or mXSS payloads into the document.
+  if ((node.namespaceURI && node.namespaceURI !== 'http://www.w3.org/1999/xhtml') ||
+      markdownDroppedTags.has(node.tagName)) {
     node.remove();
     return;
   }
@@ -167,17 +183,25 @@ function sanitizeMarkdownNode(node) {
       continue;
     }
 
-    if ((attrName === 'href' || attrName === 'src') && !isSafeMarkdownURL(attr.value)) {
+    if ((attrName === 'href' || attrName === 'src') && !isSafeMarkdownURL(attr.value, attrName)) {
       node.removeAttribute(attr.name);
       continue;
     }
 
     if (node.tagName === 'CODE' && attrName === 'class') {
-      const safeClasses = attr.value
-        .split(/\s+/)
-        .filter(token => /^language-[a-z0-9_-]+$/i.test(token));
+      const safeClasses = attr.value.split(/\s+/).filter(cls => /^language-[a-z0-9_-]+$/i.test(cls));
       if (safeClasses.length > 0) {
         node.setAttribute('class', safeClasses.join(' '));
+      } else {
+        node.removeAttribute(attr.name);
+      }
+      continue;
+    }
+
+    if ((node.tagName === 'TH' || node.tagName === 'TD') && attrName === 'align') {
+      const align = attr.value.trim().toLowerCase();
+      if (markdownAllowedAlign.has(align)) {
+        node.setAttribute('align', align);
       } else {
         node.removeAttribute(attr.name);
       }
@@ -189,10 +213,12 @@ function sanitizeMarkdownNode(node) {
   }
 
   if (node.tagName === 'INPUT') {
-    node.setAttribute('disabled', '');
-    if (node.getAttribute('type') !== 'checkbox') {
-      node.removeAttribute('type');
+    if ((node.getAttribute('type') || '').toLowerCase() !== 'checkbox') {
+      node.remove();
+      return;
     }
+    node.setAttribute('type', 'checkbox');
+    node.setAttribute('disabled', '');
   }
 
   for (const child of Array.from(node.childNodes)) {
