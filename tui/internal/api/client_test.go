@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -75,6 +76,91 @@ func TestCreateSendsHTMLContentWithoutHTMLEscaping(t *testing.T) {
 	client := NewClient(server.URL, "test-token")
 	if _, err := client.CreateSnippet(SnippetInput{Title: "Notes", Content: content, Language: "html"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSnippetIDIsPathEscaped(t *testing.T) {
+	const id = "../admin/settings?foo=bar#baz"
+	wantEscaped := "/api/v1/snippets/" + url.PathEscape(id)
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.EscapedPath())
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query %q on %s", r.URL.RawQuery, r.URL.String())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"data":{"id":"ok"}}`)
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "test-token")
+	if _, err := client.GetSnippet(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.UpdateSnippet(id, SnippetInput{Title: "t"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.DeleteSnippet(id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.ToggleFavorite(id); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"GET " + wantEscaped,
+		"PUT " + wantEscaped,
+		"DELETE " + wantEscaped,
+		"POST " + wantEscaped + "/favorite",
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("seen = %v, want %v", seen, want)
+	}
+	for i := range want {
+		if seen[i] != want[i] {
+			t.Errorf("request %d = %q, want %q", i, seen[i], want[i])
+		}
+	}
+}
+
+func TestResponseBodyLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := strings.Repeat("a", 64*1024)
+		remaining := maxResponseBodyBytes + 1
+		for remaining > 0 {
+			n := len(chunk)
+			if remaining < n {
+				n = remaining
+			}
+			if _, err := io.WriteString(w, chunk[:n]); err != nil {
+				return
+			}
+			remaining -= n
+		}
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL, "test-token").Health()
+	if err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("expected response size error, got %v", err)
+	}
+}
+
+func TestNonJSONErrorBodyTruncated(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, strings.Repeat("x", maxErrorBodyBytes+200))
+	}))
+	defer server.Close()
+
+	_, err := NewClient(server.URL, "test-token").Health()
+	if err == nil {
+		t.Fatal("expected error for 502 response")
+	}
+	if !strings.Contains(err.Error(), "... (truncated)") {
+		t.Fatalf("expected truncated marker, got %q", err.Error())
+	}
+	if len(err.Error()) > maxErrorBodyBytes+100 {
+		t.Fatalf("error message too long: %d bytes", len(err.Error()))
 	}
 }
 
