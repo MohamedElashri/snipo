@@ -131,6 +131,9 @@ const markdownAllowedAttrs = {
 function isSafeMarkdownURL(value) {
   if (!value) return false;
   const trimmed = value.trim().replace(/[\u0000-\u001F\u007F\s]+/g, '');
+  if (trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return false;
+  }
   if (trimmed.startsWith('#') || trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../')) {
     return true;
   }
@@ -166,6 +169,18 @@ function sanitizeMarkdownNode(node) {
 
     if ((attrName === 'href' || attrName === 'src') && !isSafeMarkdownURL(attr.value)) {
       node.removeAttribute(attr.name);
+      continue;
+    }
+
+    if (node.tagName === 'CODE' && attrName === 'class') {
+      const safeClasses = attr.value
+        .split(/\s+/)
+        .filter(token => /^language-[a-z0-9_-]+$/i.test(token));
+      if (safeClasses.length > 0) {
+        node.setAttribute('class', safeClasses.join(' '));
+      } else {
+        node.removeAttribute(attr.name);
+      }
     }
   }
 
