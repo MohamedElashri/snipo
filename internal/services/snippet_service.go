@@ -30,6 +30,7 @@ type SnippetService struct {
 	settingsRepo       *repository.SettingsRepository
 	logger             *slog.Logger
 	maxFilesPerSnippet int
+	strictRestore      bool
 }
 
 // NewSnippetService creates a new snippet service
@@ -77,24 +78,21 @@ func (s *SnippetService) WithMaxFiles(max int) *SnippetService {
 	return s
 }
 
-// isHistoryEnabled checks if history tracking is enabled in settings
-func (s *SnippetService) isHistoryEnabled(ctx context.Context) bool {
+// saveHistory saves a snapshot of the current snippet to history.
+func (s *SnippetService) saveHistory(ctx context.Context, snippet *models.Snippet, changeType string) error {
 	if s.historyRepo == nil || s.settingsRepo == nil {
-		return false
+		return nil
 	}
 
 	settings, err := s.settingsRepo.Get(ctx)
 	if err != nil {
+		if s.strictRestore {
+			return fmt.Errorf("read history settings: %w", err)
+		}
 		s.logger.Warn("failed to get settings for history check", "error", err)
-		return false
+		return nil
 	}
-
-	return settings.HistoryEnabled
-}
-
-// saveHistory saves a snapshot of the current snippet to history
-func (s *SnippetService) saveHistory(ctx context.Context, snippet *models.Snippet, changeType string) error {
-	if !s.isHistoryEnabled(ctx) {
+	if !settings.HistoryEnabled {
 		return nil
 	}
 
@@ -135,6 +133,9 @@ func (s *SnippetService) Create(ctx context.Context, input *models.SnippetInput)
 	// Set tags if provided
 	if s.tagRepo != nil && len(input.Tags) > 0 {
 		if err := s.tagRepo.SetSnippetTags(ctx, snippet.ID, input.Tags); err != nil {
+			if s.strictRestore {
+				return nil, err
+			}
 			s.logger.Warn("failed to set snippet tags", "error", validation.TruncateForLog(err.Error(), 200))
 		} else {
 			// Fetch tags to include in response
@@ -146,6 +147,9 @@ func (s *SnippetService) Create(ctx context.Context, input *models.SnippetInput)
 	// Set folder if provided
 	if s.folderRepo != nil && input.FolderID != nil {
 		if err := s.folderRepo.SetSnippetFolder(ctx, snippet.ID, input.FolderID); err != nil {
+			if s.strictRestore {
+				return nil, err
+			}
 			s.logger.Warn("failed to set snippet folder", "id", snippet.ID, "error", err)
 		} else {
 			// Fetch folders to include in response
@@ -156,13 +160,16 @@ func (s *SnippetService) Create(ctx context.Context, input *models.SnippetInput)
 
 	// Create files if provided
 	if s.fileRepo != nil && len(input.Files) > 0 {
-		// Limit files
+		// A backup can contain snippets from an instance with a higher limit.
 		files := input.Files
-		if len(files) > s.maxFilesPerSnippet {
+		if !s.strictRestore && len(files) > s.maxFilesPerSnippet {
 			files = files[:s.maxFilesPerSnippet]
 		}
 		createdFiles, err := s.fileRepo.SyncFiles(ctx, snippet.ID, files)
 		if err != nil {
+			if s.strictRestore {
+				return nil, err
+			}
 			s.logger.Warn("failed to create snippet files", "id", snippet.ID, "error", err)
 		} else {
 			snippet.Files = createdFiles
@@ -171,10 +178,15 @@ func (s *SnippetService) Create(ctx context.Context, input *models.SnippetInput)
 
 	// Save to history if enabled
 	if err := s.saveHistory(ctx, snippet, "create"); err != nil {
+		if s.strictRestore {
+			return nil, err
+		}
 		s.logger.Warn("failed to save creation to history", "id", snippet.ID, "error", err)
 	}
 
-	s.logger.Info("snippet created", "id", snippet.ID, "title", validation.TruncateForLog(snippet.Title, 100))
+	if !s.strictRestore {
+		s.logger.Info("snippet created", "id", snippet.ID, "title", validation.TruncateForLog(snippet.Title, 100))
+	}
 	return snippet, nil
 }
 
@@ -217,6 +229,9 @@ func (s *SnippetService) createFromTemplate(ctx context.Context, input *models.S
 		snippet.Folders, _ = s.folderRepo.GetSnippetFolders(ctx, snippet.ID)
 	}
 	if err := s.saveHistory(ctx, snippet, "create"); err != nil {
+		if s.strictRestore {
+			return nil, err
+		}
 		s.logger.Warn("failed to save creation to history", "id", snippet.ID, "error", err)
 	}
 	return snippet, nil
@@ -350,10 +365,11 @@ func (s *SnippetService) Update(ctx context.Context, id string, input *models.Sn
 
 	// Update files if provided
 	if s.fileRepo != nil && input.Files != nil {
-		// Limit files
+		// Keep existing files editable after a restore or a lower file limit.
 		files := input.Files
-		if len(files) > s.maxFilesPerSnippet {
-			files = files[:s.maxFilesPerSnippet]
+		limit := max(s.maxFilesPerSnippet, len(existing.Files))
+		if len(files) > limit {
+			files = files[:limit]
 		}
 		syncedFiles, err := s.fileRepo.SyncFiles(ctx, id, files)
 		if err != nil {

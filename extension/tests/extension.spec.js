@@ -245,6 +245,63 @@ test('connection checks never forward API keys through redirects',async({page,ex
   await expect(page.locator('#status')).not.toContainText('Connection successful');
 });
 
+for (const [label, url] of [
+  ['non-HTTP scheme', 'ftp://snipo.test'],
+  ['embedded credentials', 'https://user:pass@snipo.test'],
+]) {
+  test(`connection checks reject ${label} in Chrome`, async ({ page, context, extensionId }) => {
+    const background = context.serviceWorkers().find(worker => worker.url().includes(extensionId));
+    let requests = 0;
+    await page.route('**/*snipo.test/**', route => { requests++; return route.abort(); });
+    await page.goto(`chrome-extension://${extensionId}/options/options.html`);
+    await page.locator('[data-tab="tab-settings"]').click();
+    await page.locator('#instanceUrl').fill(url);
+    await page.locator('#apiKey').fill('test-only-token');
+    for (const selector of ['#test-btn', '#save-btn']) {
+      await page.locator(selector).click();
+      await expect(page.locator('#status')).toContainText('Enter an HTTP or HTTPS Snipo URL without credentials.');
+    }
+    expect(requests).toBe(0);
+    expect(await background.evaluate(async () => (await chrome.storage.sync.get('instanceUrl')).instanceUrl)).toBeUndefined();
+  });
+}
+
+test('saving a non-loopback HTTP URL requires confirmation while loopback HTTP does not', async ({ page, context, extensionId }) => {
+  const background = context.serviceWorkers().find(worker => worker.url().includes(extensionId));
+  let remoteRequests = 0;
+  await page.route('http://remote.test/**', route => {
+    remoteRequests++;
+    return route.fulfill({ json: { data: [] } });
+  });
+  await page.route('http://127.0.0.1:8080/**', route => route.fulfill({ json: { data: [] } }));
+  await page.goto(`chrome-extension://${extensionId}/options/options.html`);
+  await page.locator('[data-tab="tab-settings"]').click();
+  await page.locator('#instanceUrl').fill('http://remote.test');
+  await page.locator('#apiKey').fill('test-only-token');
+
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.locator('#save-btn').click();
+  await expect(page.locator('#status')).toContainText('Save cancelled.');
+  expect(remoteRequests).toBe(0);
+  expect(await background.evaluate(async () => (await chrome.storage.sync.get('instanceUrl')).instanceUrl)).toBeUndefined();
+
+  let prompts = 0;
+  page.once('dialog', dialog => { prompts++; dialog.accept(); });
+  await page.locator('#save-btn').click();
+  await expect(page.locator('#status')).toContainText('Settings saved.');
+  expect(prompts).toBe(1);
+  expect(remoteRequests).toBe(1);
+
+  let loopbackPrompts = 0;
+  const onDialog = dialog => { loopbackPrompts++; dialog.dismiss(); };
+  page.on('dialog', onDialog);
+  await page.locator('#instanceUrl').fill('http://127.0.0.1:8080');
+  await page.locator('#save-btn').click();
+  await expect(page.locator('#status')).toContainText('Settings saved.');
+  page.off('dialog', onDialog);
+  expect(loopbackPrompts).toBe(0);
+});
+
 test('interactive templates fill capture fields and preserve every edited file', async ({ page, context, extensionId }) => {
   const background = context.serviceWorkers().find(worker => worker.url().includes(extensionId));
   await background.evaluate(async () => {

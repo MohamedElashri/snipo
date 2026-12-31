@@ -11,11 +11,11 @@ import (
 
 // FolderRepository handles folder database operations
 type FolderRepository struct {
-	db *sql.DB
+	db DBTX
 }
 
 // NewFolderRepository creates a new folder repository
-func NewFolderRepository(db *sql.DB) *FolderRepository {
+func NewFolderRepository(db DBTX) *FolderRepository {
 	return &FolderRepository{db: db}
 }
 
@@ -168,7 +168,7 @@ func buildFolderTree(folders []models.Folder) []models.Folder {
 
 // Update updates an existing folder
 func (r *FolderRepository) Update(ctx context.Context, id int64, input *models.FolderInput) (*models.Folder, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +233,7 @@ func (r *FolderRepository) Delete(ctx context.Context, id int64) error {
 
 // Move moves a folder to a new parent
 func (r *FolderRepository) Move(ctx context.Context, id int64, newParentID *int64) (*models.Folder, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +275,7 @@ func (r *FolderRepository) Move(ctx context.Context, id int64, newParentID *int6
 }
 
 // checkCircularReference checks if moving a folder would create a circular reference
-func (r *FolderRepository) checkCircularReference(ctx context.Context, tx *sql.Tx, folderID, newParentID int64) error {
+func (r *FolderRepository) checkCircularReference(ctx context.Context, tx DBTX, folderID, newParentID int64) error {
 	// Check if newParentID is a descendant of folderID
 	currentID := newParentID
 	visited := make(map[int64]bool)
@@ -366,7 +366,7 @@ func (r *FolderRepository) GetSnippetFolders(ctx context.Context, snippetID stri
 
 // SetSnippetFolder sets the folder for a snippet
 func (r *FolderRepository) SetSnippetFolder(ctx context.Context, snippetID string, folderID *int64) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
@@ -378,7 +378,7 @@ func (r *FolderRepository) SetSnippetFolder(ctx context.Context, snippetID strin
 	return tx.Commit()
 }
 
-func setSnippetFolder(ctx context.Context, tx *sql.Tx, snippetID string, folderID *int64) error {
+func setSnippetFolder(ctx context.Context, tx DBTX, snippetID string, folderID *int64) error {
 	// Remove existing folder associations
 	_, err := tx.ExecContext(ctx, `DELETE FROM snippet_folders WHERE snippet_id = ?`, snippetID)
 	if err != nil {

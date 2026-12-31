@@ -10,6 +10,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
+)
+
+const (
+	maxResponseBodyBytes = 32 << 20 // 32 MiB
+	maxErrorBodyBytes    = 512
 )
 
 type Client struct {
@@ -29,7 +35,26 @@ func NewClient(baseURL, apiKey string) *Client {
 	}
 }
 
+// ValidateServerURL ensures rawURL uses http or https with a host and no embedded credentials.
+func ValidateServerURL(rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" {
+		return fmt.Errorf("invalid server URL: expected http:// or https:// URL")
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return fmt.Errorf("invalid server URL scheme %q: only http and https are allowed", parsed.Scheme)
+	}
+	if parsed.User != nil {
+		return fmt.Errorf("server URL must not include embedded credentials")
+	}
+	return nil
+}
+
 func (c *Client) doRequest(method, path string, body interface{}, result interface{}) error {
+	if err := ValidateServerURL(c.baseURL); err != nil {
+		return err
+	}
 	var reqBody io.Reader
 	if body != nil {
 		var buffer bytes.Buffer
@@ -59,9 +84,12 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		return fmt.Errorf("API redirect refused (status %d); configure the final Snipo URL", resp.StatusCode)
 	}
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBodyBytes+1))
 	if err != nil {
 		return fmt.Errorf("failed to read response: %w", err)
+	}
+	if len(respBody) > maxResponseBodyBytes {
+		return fmt.Errorf("response body exceeds %d bytes", maxResponseBodyBytes)
 	}
 
 	if resp.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/api/v1/templates?") {
@@ -70,7 +98,10 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 	if resp.StatusCode >= 400 {
 		var errResp ErrorResponse
 		if err := json.Unmarshal(respBody, &errResp); err != nil {
-			return fmt.Errorf("API error (status %d): %s", resp.StatusCode, string(respBody))
+			return &RequestError{
+				StatusCode: resp.StatusCode,
+				message:    fmt.Sprintf("API error (status %d): %s", resp.StatusCode, truncateErrorBody(respBody)),
+			}
 		}
 		errMsg := errResp.Error.Message
 		if errResp.Error.Details != nil {
@@ -86,7 +117,12 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 				errMsg = fmt.Sprintf("%s: %v", errMsg, errResp.Error.Details)
 			}
 		}
-		return fmt.Errorf("API error: %s", errMsg)
+		return &RequestError{
+			StatusCode: resp.StatusCode,
+			Code:       errResp.Error.Code,
+			details:    errResp.Error.Details,
+			message:    "API error: " + errMsg,
+		}
 	}
 
 	if result != nil && len(respBody) > 0 {
@@ -96,6 +132,18 @@ func (c *Client) doRequest(method, path string, body interface{}, result interfa
 	}
 
 	return nil
+}
+
+func truncateErrorBody(body []byte) string {
+	s := strings.TrimSpace(string(body))
+	if len(s) <= maxErrorBodyBytes {
+		return s
+	}
+	n := maxErrorBodyBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "... (truncated)"
 }
 
 func (c *Client) Health() (*HealthResponse, error) {
@@ -167,7 +215,7 @@ func (c *Client) ListSnippets(page, limit int, query string, tagIDs, folderIDs [
 
 func (c *Client) GetSnippet(id string) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("GET", fmt.Sprintf("/api/v1/snippets/%s", id), nil, &response); err != nil {
+	if err := c.doRequest("GET", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), nil, &response); err != nil {
 		return nil, err
 	}
 
@@ -205,7 +253,7 @@ func (c *Client) CreateSnippet(input SnippetInput) (*Snippet, error) {
 
 func (c *Client) UpdateSnippet(id string, input SnippetInput) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("PUT", fmt.Sprintf("/api/v1/snippets/%s", id), input, &response); err != nil {
+	if err := c.doRequest("PUT", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), input, &response); err != nil {
 		return nil, err
 	}
 
@@ -223,12 +271,12 @@ func (c *Client) UpdateSnippet(id string, input SnippetInput) (*Snippet, error) 
 }
 
 func (c *Client) DeleteSnippet(id string) error {
-	return c.doRequest("DELETE", fmt.Sprintf("/api/v1/snippets/%s", id), nil, nil)
+	return c.doRequest("DELETE", fmt.Sprintf("/api/v1/snippets/%s", url.PathEscape(id)), nil, nil)
 }
 
 func (c *Client) ToggleFavorite(id string) (*Snippet, error) {
 	var response APIResponse
-	if err := c.doRequest("POST", fmt.Sprintf("/api/v1/snippets/%s/favorite", id), nil, &response); err != nil {
+	if err := c.doRequest("POST", fmt.Sprintf("/api/v1/snippets/%s/favorite", url.PathEscape(id)), nil, &response); err != nil {
 		return nil, err
 	}
 
