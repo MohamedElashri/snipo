@@ -13,11 +13,11 @@ import (
 
 // SnippetRepository handles snippet database operations
 type SnippetRepository struct {
-	db *sql.DB
+	db DBTX
 }
 
 // NewSnippetRepository creates a new snippet repository
-func NewSnippetRepository(db *sql.DB) *SnippetRepository {
+func NewSnippetRepository(db DBTX) *SnippetRepository {
 	return &SnippetRepository{db: db}
 }
 
@@ -200,7 +200,7 @@ func (r *SnippetRepository) Delete(ctx context.Context, id string, permanent boo
 
 	// Hard delete (original logic)
 	// Start transaction for atomic delete
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := beginTx(ctx, r.db, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}

@@ -6,8 +6,10 @@ import (
 	"os"
 	"strings"
 
+	"github.com/MohamedElashri/snipo/tui/internal/api"
 	"github.com/MohamedElashri/snipo/tui/internal/app"
 	"github.com/MohamedElashri/snipo/tui/internal/config"
+	"golang.org/x/term"
 )
 
 var (
@@ -52,14 +54,31 @@ func runConfigWizard() error {
 	if url != "" {
 		cfg.ServerURL = url
 	}
+	if err := api.ValidateServerURL(cfg.ServerURL); err != nil {
+		return err
+	}
 
 	keyHint := ""
 	if cfg.APIKey != "" {
 		keyHint = "(set)"
 	}
 	fmt.Printf("API Key %s: ", keyHint)
-	key, _ := reader.ReadString('\n')
-	key = strings.TrimSpace(key)
+	var key string
+	fd := int(os.Stdin.Fd())
+	if term.IsTerminal(fd) {
+		raw, err := term.ReadPassword(fd)
+		fmt.Println()
+		if err != nil {
+			return fmt.Errorf("failed to read API key: %w", err)
+		}
+		key = strings.TrimSpace(string(raw))
+	} else {
+		line, err := reader.ReadString('\n')
+		if err != nil && len(line) == 0 {
+			return fmt.Errorf("failed to read API key: %w", err)
+		}
+		key = strings.TrimSpace(line)
+	}
 	if key != "" {
 		cfg.APIKey = key
 	}

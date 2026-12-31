@@ -112,6 +112,88 @@ func TestInvalidReplacementBackupPreservesExistingData(t *testing.T) {
 	}
 }
 
+func TestReplacementBackupRollsBackOnWriteFailure(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		trigger string
+	}{
+		{
+			name: "clearing old data",
+			trigger: `CREATE TRIGGER fail_replace BEFORE DELETE ON tags
+				BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END`,
+		},
+		{
+			name: "restoring a file after clearing old data",
+			trigger: `CREATE TRIGGER fail_replace BEFORE INSERT ON snippet_files
+				WHEN NEW.filename = 'reject.txt' BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, snippets := backupFixture(t)
+			svc.db.SetMaxOpenConns(1)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			original, err := snippets.Create(ctx, &models.SnippetInput{
+				Title: "Original", Tags: []string{"original-tag"},
+				Files: []models.SnippetFileInput{{Filename: "keep.txt", Content: "Keep me"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.db.ExecContext(ctx, tt.trigger); err != nil {
+				t.Fatal(err)
+			}
+			content := []byte(`{"version":"1.0","tags":[{"id":1,"name":"new-tag"}],"snippets":[
+				{"title":"Valid first item","content":"first"},
+				{"title":"Item with file","files":[{"filename":"reject.txt","content":"second"}]}]}`)
+			result, err := svc.Import(ctx, content, models.ImportOptions{Strategy: "replace"})
+			if err == nil || !strings.Contains(err.Error(), "fixture write failure") || result != nil {
+				t.Fatalf("replacement result = %+v, %v; want write failure", result, err)
+			}
+			kept, err := snippets.GetByID(ctx, original.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(kept.Files) != 1 || kept.Files[0].Content != "Keep me" || len(kept.Tags) != 1 || kept.Tags[0].Name != "original-tag" {
+				t.Fatalf("original relationships changed: files = %+v, tags = %+v", kept.Files, kept.Tags)
+			}
+			listed, err := snippets.List(ctx, models.SnippetFilter{Page: 1, Limit: 10})
+			if err != nil || len(listed.Data) != 1 || listed.Data[0].ID != original.ID {
+				t.Fatalf("replacement was partially committed: %+v, %v", listed, err)
+			}
+			tags, err := svc.tagRepo.List(ctx)
+			if err != nil || len(tags) != 1 || tags[0].Name != "original-tag" {
+				t.Fatalf("replacement tags were partially committed: %+v, %v", tags, err)
+			}
+		})
+	}
+}
+
+func TestReplacementBackupKeepsFilesFromAnInstanceWithAHigherLimit(t *testing.T) {
+	svc, snippets := backupFixture(t)
+	snippets.WithMaxFiles(1)
+	ctx := context.Background()
+	content := []byte(`{"version":"1.0","snippets":[{"title":"Two files","files":[
+		{"filename":"first.txt","content":"first"},{"filename":"second.txt","content":"second"}]}]}`)
+	if result, err := svc.Import(ctx, content, models.ImportOptions{Strategy: "replace"}); err != nil || result.SnippetsImported != 1 {
+		t.Fatalf("replacement result = %+v, %v", result, err)
+	}
+	listed, err := snippets.List(ctx, models.SnippetFilter{Page: 1, Limit: 10})
+	if err != nil || len(listed.Data) != 1 || len(listed.Data[0].Files) != 2 || listed.Data[0].Files[1].Content != "second" {
+		t.Fatalf("replacement dropped files: %+v, %v", listed, err)
+	}
+	snippet := listed.Data[0]
+	input := backupSnippetInput(snippet)
+	for i, file := range snippet.Files {
+		input.Files[i].ID = file.ID
+	}
+	input.Files[1].Content = "edited second file"
+	updated, err := snippets.Update(ctx, snippet.ID, input)
+	if err != nil || len(updated.Files) != 2 || updated.Files[0].Content != "first" || updated.Files[1].Content != "edited second file" {
+		t.Fatalf("edit after replacement = %+v, %v", updated, err)
+	}
+}
+
 func TestZipWithoutMetadataCannotReplaceData(t *testing.T) {
 	for _, withFile := range []bool{false, true} {
 		t.Run(fmt.Sprintf("with-file=%t", withFile), func(t *testing.T) {
