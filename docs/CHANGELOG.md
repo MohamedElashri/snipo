@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Encrypt password-protected backups with a versioned header, a random per-backup
   32-byte salt, and 600,000 PBKDF2-SHA-256 iterations while keeping legacy
   `.enc` backups decryptable.
+- Fail startup with an explicit error when auto-generated `.session_secret` or
+  `.encryption_salt` files cannot be created or written, instead of silently
+  rotating keys on every restart.
 
 ### Security
 
