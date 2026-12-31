@@ -4,6 +4,7 @@ Changes below apply to Snipo's VS Code extension.
 
 ## [Unreleased]
 
+- Find matches in saved filenames and secondary files, load more results, and pick a saved file to open or insert.
 - Save just the selected declaration with the symbol CodeLens when its language provider supports it.
 
 ## [2.2.9] - 2026-12-25

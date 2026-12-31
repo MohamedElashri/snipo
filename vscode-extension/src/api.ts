@@ -36,6 +36,12 @@ export interface VSFolder extends Folder {
     children?: VSFolder[];
 }
 
+type LoadedSnippet = Snippet & { deleted_at?: string | null };
+
+export type PickerSnippet = Snippet & { is_summary?: boolean; preview?: string; preview_filename?: string };
+
+const searchPageSize = 20;
+
 export class SnipoAPI {
     private client: SnipoClient;
     private context?: vscode.ExtensionContext;
@@ -107,7 +113,7 @@ export class SnipoAPI {
         }
     }
 
-    async getSnippets(query: string = '', isFavorite?: boolean, tagId?: number, folderId?: number, kind?: 'note' | 'all'): Promise<Snippet[]> {
+    async getSnippets(query: string = '', isFavorite?: boolean, tagId?: number, folderId?: number, kind?: 'note' | 'all', signal?: AbortSignal): Promise<Snippet[]> {
         let cacheKey = `snippets_all_${isFavorite}`;
         if (tagId) cacheKey = `snippets_tag_${tagId}`;
         if (folderId) cacheKey = `snippets_folder_${folderId}`;
@@ -126,9 +132,9 @@ export class SnipoAPI {
             let page = 1;
             let totalPages = 1;
             do {
-                if (scope !== this.cacheScope) return [];
-                const response = await this.client.client.get('/api/v1/snippets', { params: { ...params, page } });
-                if (scope !== this.cacheScope) return [];
+                if (signal?.aborted || scope !== this.cacheScope) return [];
+                const response = await this.client.client.get('/api/v1/snippets', { params: { ...params, page }, signal });
+                if (signal?.aborted || scope !== this.cacheScope) return [];
                 data.push(...(response.data.data || []));
                 totalPages = response.data.pagination?.totalPages || 1;
                 page++;
@@ -140,7 +146,7 @@ export class SnipoAPI {
             }
             return data;
         } catch (error: any) {
-            if (scope !== this.cacheScope) return [];
+            if (signal?.aborted || scope !== this.cacheScope) return [];
             console.error('Error fetching snippets', error);
             if (error.response?.status === 401) {
                 vscode.window.showErrorMessage('Snipo API Token is invalid. Please update it in settings.');
@@ -157,26 +163,31 @@ export class SnipoAPI {
         }
     }
 
-    async searchSnippets(query: string, signal?: AbortSignal, kind?: 'note'): Promise<Snippet[]> {
+    async searchSnippets(query: string, page = 1, signal?: AbortSignal, kind?: 'note'): Promise<{ items: PickerSnippet[]; hasMore: boolean } | null> {
         const cacheKey = this.cacheKey(kind ? 'note_snippets_all_undefined' : 'snippets_all_undefined');
+        const scope = this.cacheScope;
         try {
-            const response = await this.client.client.get('/api/v1/snippets/search', { params: { q: query, kind }, signal });
-            return Array.isArray(response.data) ? response.data : (response.data.data || []);
+            if (signal?.aborted) return null;
+            const response = await this.client.client.get('/api/v1/snippets', {
+                params: { q: query, kind: kind ?? 'snippet', page, limit: searchPageSize, view: 'summary' }, signal,
+            });
+            if (signal?.aborted || scope !== this.cacheScope) return null;
+            return { items: response.data.data ?? [], hasMore: page < (response.data.pagination?.totalPages ?? page) };
         } catch (error: any) {
-            if (error.name === 'AbortError') {
-                return [];
-            }
+            if (signal?.aborted || scope !== this.cacheScope || error.name === 'AbortError') return null;
             console.error('Error searching snippets', error);
             
             // Offline fallback for search
-            if (this.context && (isNetworkError(error))) {
-                const cachedSnippets = this.context.globalState.get<Snippet[]>(cacheKey) || [];
-                const lowerQuery = query.toLowerCase();
-                return cachedSnippets.filter(s => 
-                    s.title.toLowerCase().includes(lowerQuery) || 
-                    (s.description && s.description.toLowerCase().includes(lowerQuery)) ||
-                    s.content.toLowerCase().includes(lowerQuery)
-                );
+            if (this.context && isNetworkError(error)) {
+                const cached = this.context.globalState.get<PickerSnippet[]>(cacheKey) ?? [];
+                const terms = query.toLowerCase().trim().split(/\s+/);
+                const matches = cached.filter(snippet => {
+                    if (snippet.is_summary) return false;
+                    const fields = [snippet.title, snippet.description, snippet.content,
+                        ...(snippet.files ?? []).flatMap(file => [file.filename, file.content])].map(value => value?.toLowerCase());
+                    return terms.every(term => fields.some(value => value?.includes(term)));
+                });
+                return { items: matches.slice((page - 1) * searchPageSize, page * searchPageSize), hasMore: matches.length > page * searchPageSize };
             }
 
             if (error.response?.status === 401) {
@@ -184,27 +195,29 @@ export class SnipoAPI {
             } else {
                 vscode.window.showErrorMessage('Failed to search snippets from Snipo');
             }
-            return [];
+            return null;
         }
     }
 
-    async getSnippet(id: string): Promise<Snippet | null> {
-        const cacheKey = this.cacheKey('snippets_all_undefined');
-        const recentKey = this.cacheKey('recent_snippets');
+    async getSnippet(id: string, { offlineFallback }: { offlineFallback?: PickerSnippet | false } = {}): Promise<LoadedSnippet | null> {
+        const scope = this.cacheScope;
         try {
-            return await this.client.getSnippet(id);
+            const snippet = await this.client.getSnippet(id);
+            return scope === this.cacheScope ? snippet : null;
         } catch (error: any) {
+            if (scope !== this.cacheScope) return null;
             console.error('Error fetching snippet', error);
             // Offline fallback
-            if (this.context && (isNetworkError(error))) {
-                // Try to find in cache
-                const cached = this.context.globalState.get<Snippet[]>(cacheKey) || [];
-                const found = cached.find(s => s.id === id);
-                if (found) return found;
-                
-                const cachedRecent = this.context.globalState.get<Snippet[]>(recentKey) || [];
-                const foundRecent = cachedRecent.find(s => s.id === id);
-                if (foundRecent) return foundRecent;
+            if (offlineFallback !== false && isNetworkError(error)) {
+                const fallback = offlineFallback?.is_summary ? undefined : offlineFallback;
+                if (fallback?.files?.length) return fallback;
+
+                for (const list of ['snippets_all_undefined', 'note_snippets_all_undefined', 'recent_snippets']) {
+                    const cache = this.context?.globalState.get<PickerSnippet[]>(this.cacheKey(list));
+                    const found = cache?.find(snippet => snippet.id === id && !snippet.is_summary);
+                    if (found) return found;
+                }
+                return fallback ?? null;
             }
             return null;
         }
