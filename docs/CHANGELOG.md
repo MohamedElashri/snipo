@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Snippy:** Keep drafts bound to the selected snippet when requests finish out
+  of order, and preserve the primary content and language when editing a secondary file.
+
 ## [2.2.9] - 2026-12-25
 
 ### Changed

@@ -63,6 +63,10 @@ HTTPS for remote servers.
 | Form | `Ctrl+S`, `Esc` | Save/cancel |
 | Global | `?`, `q`, `Ctrl+C` | Help, quit, force quit |
 
+In a multi-file snippet, use `h` and `l` to choose a file, then press `e` to
+edit it. Saving a secondary file preserves the snippet's primary content and
+language and leaves the other files intact.
+
 Deletion from the list is immediate; use a token and server backup policy
 appropriate for that behavior.
 

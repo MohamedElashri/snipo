@@ -52,9 +52,14 @@ type Model struct {
 	noteForm    bool
 	notePreview bool
 
-	detailSnippet   *api.Snippet
-	detailScroll    int
-	selectedFileIdx int
+	detailSnippet    *api.Snippet
+	detailScroll     int
+	selectedFileIdx  int
+	pendingOpen      *snippetOpenRequest
+	pendingFavorites map[string]bool // An entry means a request is active. Its value marks a queued toggle.
+
+	editSnippet *api.Snippet
+	editFileIdx int
 
 	tags    []api.Tag
 	folders []api.Folder
@@ -66,7 +71,6 @@ type Model struct {
 
 	// Allowed snippet languages fetched dynamically from backend
 	allowedLanguages []string
-	autoEdit         bool
 
 	templates templateWorkflow
 
@@ -84,7 +88,21 @@ type snippetsLoadedMsg struct {
 	snippets   []api.Snippet
 	pagination *api.Pagination
 }
-type snippetLoadedMsg struct{ snippet *api.Snippet }
+type snippetOpenRequest struct {
+	id   string
+	edit bool
+}
+type snippetLoadedMsg struct {
+	request *snippetOpenRequest
+	snippet *api.Snippet
+	err     error
+}
+type favoriteChangedMsg struct {
+	client   *api.Client
+	id       string
+	favorite bool
+	err      error
+}
 type tagsLoadedMsg struct{ tags []api.Tag }
 type foldersLoadedMsg struct{ folders []api.Folder }
 type languagesLoadedMsg struct{ languages []string }
@@ -125,13 +143,17 @@ func (m Model) loadLibrary(page int) tea.Cmd {
 	}
 }
 
-func loadSnippet(client *api.Client, id string) tea.Cmd {
-	return func() tea.Msg {
+func (m Model) openSnippet(id string, edit bool) (Model, tea.Cmd) {
+	request := &snippetOpenRequest{id: id, edit: edit}
+	client := m.client
+	m.pendingOpen = request
+	m.detailSnippet = nil
+	if !edit {
+		m.mode = ViewDetail
+	}
+	return m, func() tea.Msg {
 		snippet, err := client.GetSnippet(id)
-		if err != nil {
-			return errMsg{err}
-		}
-		return snippetLoadedMsg{snippet: snippet}
+		return snippetLoadedMsg{request: request, snippet: snippet, err: err}
 	}
 }
 
@@ -198,10 +220,16 @@ func deleteSnippet(client *api.Client, id string) tea.Cmd {
 func toggleFavorite(client *api.Client, id string) tea.Cmd {
 	return func() tea.Msg {
 		snippet, err := client.ToggleFavorite(id)
+		result := favoriteChangedMsg{client: client, id: id, err: err}
 		if err != nil {
-			return errMsg{err}
+			return result
 		}
-		return snippetLoadedMsg{snippet: snippet}
+		if snippet == nil || snippet.ID != id {
+			result.err = fmt.Errorf("could not update the selected favorite")
+			return result
+		}
+		result.favorite = snippet.IsFavorite
+		return result
 	}
 }
 
@@ -263,6 +291,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 			if m.mode != ViewHelp {
+				if m.mode == ViewList {
+					m.pendingOpen = nil
+				}
 				m.helpReturnMode = m.mode
 				m.mode = ViewHelp
 			} else {
@@ -303,7 +334,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.kind != "" && msg.kind != m.libraryKind {
 			return m, nil
 		}
-		m.err = nil
 		m.snippets = msg.snippets
 		if msg.pagination != nil {
 			m.currentPage = msg.pagination.Page
@@ -314,25 +344,59 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.loadLibrary(m.currentPage)
 		}
 		m.selectedIdx = 0
-		m.detailSnippet = nil // Clear detail snippet when loading list
+		if m.mode == ViewList {
+			m.err = nil
+			m.detailSnippet = nil
+		}
 
 	case snippetLoadedMsg:
-		m.err = nil
+		if msg.request == nil || msg.request != m.pendingOpen {
+			return m, nil
+		}
+		m.pendingOpen = nil
+		m.err = msg.err
+		if msg.err != nil {
+			return m, nil
+		}
+		if msg.snippet == nil || msg.snippet.ID != msg.request.id {
+			m.err = fmt.Errorf("could not load the selected item")
+			return m, nil
+		}
 		m.detailSnippet = msg.snippet
 		m.detailScroll = 0    // Reset scroll when loading new snippet
 		m.selectedFileIdx = 0 // Reset file selection
-
-		if m.autoEdit {
-			m.autoEdit = false
+		if msg.request.edit {
 			m.mode = ViewEdit
 			m.initEditForm(m.detailSnippet)
-		} else if m.mode == ViewList {
-			for i, s := range m.snippets {
-				if s.ID == msg.snippet.ID {
-					m.snippets[i] = *msg.snippet
-					break
-				}
+		}
+
+	case favoriteChangedMsg:
+		queued, active := m.pendingFavorites[msg.id]
+		if msg.client != m.client || !active {
+			return m, nil
+		}
+		delete(m.pendingFavorites, msg.id)
+		if m.mode == ViewList {
+			m.err = msg.err
+		}
+		if msg.err != nil {
+			return m, nil
+		}
+		for i := range m.snippets {
+			if m.snippets[i].ID == msg.id {
+				m.snippets[i].IsFavorite = msg.favorite
+				break
 			}
+		}
+		if (m.mode == ViewDetail || m.mode == ViewHelp && m.helpReturnMode == ViewDetail) &&
+			m.detailSnippet != nil && m.detailSnippet.ID == msg.id {
+			detail := *m.detailSnippet
+			detail.IsFavorite = msg.favorite
+			m.detailSnippet = &detail
+		}
+		if queued {
+			m.pendingFavorites[msg.id] = false
+			return m, toggleFavorite(m.client, msg.id)
 		}
 
 	case tagsLoadedMsg:
@@ -355,6 +419,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = nil
 		m.message = msg.message
 		m.notePreview = false
+		m.editSnippet = nil
+		m.pendingOpen = nil
 		m.mode = ViewList
 		cmds = append(cmds, m.loadLibrary(m.currentPage))
 
@@ -386,47 +452,52 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 
 	case "s":
+		m.pendingOpen = nil
 		m.mode = ViewSettings
 		m.initSettingsForm()
 		return m, nil
 
 	case "enter":
 		if len(m.snippets) > 0 {
-			m.mode = ViewDetail
-			m.autoEdit = false
-			m.detailSnippet = nil
-			return m, loadSnippet(m.client, m.snippets[m.selectedIdx].ID)
+			return m.openSnippet(m.snippets[m.selectedIdx].ID, false)
 		}
 
 	case "e":
 		if len(m.snippets) > 0 {
-			m.autoEdit = true
-			m.detailSnippet = nil
-			return m, loadSnippet(m.client, m.snippets[m.selectedIdx].ID)
+			return m.openSnippet(m.snippets[m.selectedIdx].ID, true)
 		}
 
+	case "esc":
+		m.pendingOpen = nil
+
 	case "/":
+		m.pendingOpen = nil
 		m.mode = ViewSearch
 		m.initSearchForm()
 
 	case "r":
+		m.pendingOpen = nil
 		return m, m.loadLibrary(m.currentPage)
 
 	case "right", "l":
 		if m.currentPage < m.totalPages {
+			m.pendingOpen = nil
 			m.currentPage++
 			return m, m.loadLibrary(m.currentPage)
 		}
 
 	case "left", "h":
 		if m.currentPage > 1 {
+			m.pendingOpen = nil
 			m.currentPage--
 			return m, m.loadLibrary(m.currentPage)
 		}
 
 	case "t":
+		m.pendingOpen = nil
 		return m.openTemplatePicker()
 	case "tab":
+		m.pendingOpen = nil
 		switch m.libraryKind {
 		case "all":
 			m.libraryKind = models.KindSnippet
@@ -440,6 +511,7 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.loadLibrary(1)
 
 	case "n", "N":
+		m.pendingOpen = nil
 		m.mode = ViewCreate
 		m.noteForm = msg.String() == "N" || m.libraryKind == models.KindNote
 		m.initCreateForm()
@@ -451,7 +523,16 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "f":
 		if len(m.snippets) > 0 {
-			return m, toggleFavorite(m.client, m.snippets[m.selectedIdx].ID)
+			id := m.snippets[m.selectedIdx].ID
+			if queued, active := m.pendingFavorites[id]; active {
+				m.pendingFavorites[id] = !queued
+				return m, nil
+			}
+			if m.pendingFavorites == nil {
+				m.pendingFavorites = make(map[string]bool)
+			}
+			m.pendingFavorites[id] = false
+			return m, toggleFavorite(m.client, id)
 		}
 
 	case "d", "x":
@@ -538,6 +619,7 @@ func (m Model) updateDetail(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc", "backspace":
 		m.mode = ViewList
+		m.pendingOpen = nil
 		m.detailSnippet = nil
 		m.detailScroll = 0
 
@@ -649,6 +731,8 @@ func (m *Model) initCreateForm() {
 func (m *Model) initEditForm(snippet *api.Snippet) {
 	m.notePreview = false
 	m.noteForm = snippet.Kind == models.KindNote
+	m.editSnippet = snippet
+	m.editFileIdx = -1
 	m.inputs = make([]textinput.Model, 4)
 
 	m.inputs[0] = textinput.New()
@@ -665,8 +749,9 @@ func (m *Model) initEditForm(snippet *api.Snippet) {
 	language := snippet.Language
 	content := snippet.Content
 	if !m.noteForm && m.selectedFileIdx >= 0 && m.selectedFileIdx < len(snippet.Files) {
-		language = snippet.Files[m.selectedFileIdx].Language
-		content = snippet.Files[m.selectedFileIdx].Content
+		m.editFileIdx = m.selectedFileIdx
+		language = snippet.Files[m.editFileIdx].Language
+		content = snippet.Files[m.editFileIdx].Content
 	}
 	m.inputs[1].SetValue(language)
 	m.inputs[1].CharLimit = 50
@@ -783,6 +868,7 @@ func (m Model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = ViewList
 		m.err = nil
 		m.message = ""
+		m.editSnippet = nil
 		return m, nil
 
 	case "ctrl+e":
@@ -1045,8 +1131,8 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 	description := ""
 	if len(m.inputs) > 3 {
 		description = strings.TrimSpace(m.inputs[3].Value())
-	} else if m.mode == ViewEdit && m.detailSnippet != nil {
-		description = m.detailSnippet.Description
+	} else if m.mode == ViewEdit && m.editSnippet != nil {
+		description = m.editSnippet.Description
 	}
 
 	// Parse CSV tags
@@ -1104,27 +1190,31 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 			return m.submitTemplateDraft(input)
 		}
 		return m, createSnippet(m.client, input)
-	} else if m.mode == ViewEdit && m.detailSnippet != nil {
-		input.IsPublic = m.detailSnippet.IsPublic
-		input.IsArchived = m.detailSnippet.IsArchived
-		input.ExpiresAt = m.detailSnippet.ExpiresAt
-		if len(m.detailSnippet.Folders) > 0 {
-			input.FolderID = &m.detailSnippet.Folders[0].ID
+	} else if m.mode == ViewEdit && m.editSnippet != nil {
+		item := m.editSnippet
+		input.IsPublic = item.IsPublic
+		input.IsArchived = item.IsArchived
+		input.ExpiresAt = item.ExpiresAt
+		if len(item.Folders) > 0 {
+			input.FolderID = &item.Folders[0].ID
 		}
 		if m.noteForm {
-			input.Revision = &m.detailSnippet.Revision
-			return m, updateSnippet(m.client, m.detailSnippet.ID, input)
+			input.Revision = &item.Revision
+			return m, updateSnippet(m.client, item.ID, input)
+		}
+		if m.editFileIdx > 0 {
+			input.Content, input.Language = item.Content, item.Language
 		}
 		// Edit the selected file and preserve every other file.
-		for i, file := range m.detailSnippet.Files {
+		for i, file := range item.Files {
 			fileInput := api.FileInput{ID: file.ID, Filename: file.Filename, Content: file.Content, Language: file.Language}
-			if i == m.selectedFileIdx {
+			if i == m.editFileIdx {
 				fileInput.Content = content
 				fileInput.Language = language
 			}
 			input.Files = append(input.Files, fileInput)
 		}
-		return m, updateSnippet(m.client, m.detailSnippet.ID, input)
+		return m, updateSnippet(m.client, item.ID, input)
 	}
 
 	return m, nil
@@ -1215,6 +1305,7 @@ func (m Model) saveSettings() (tea.Model, tea.Cmd) {
 
 	// Recreate client with new settings
 	m.client = api.NewClient(m.config.ServerURL, m.config.APIKey)
+	m.pendingFavorites = nil
 	m.templates = templateWorkflow{}
 	m.message = "Settings saved successfully"
 	m.mode = ViewList
