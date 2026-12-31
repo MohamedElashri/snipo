@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Snippy:** Hide API key input when stdin is a terminal in `snippy config`, and validate server URLs require `http:`/`https:` without embedded credentials.
 - **Snippy:** Create `~/.config/snipo` with mode `0700`, write `config.json` atomically with mode `0600`, and tighten loose permissions on existing config directories and files.
 - **Chrome and Firefox:** Stop reading the API key in the content script; query the background script for a boolean configuration status instead.
+- **Chrome and Firefox:** Enforce HTTP/HTTPS scheme and no-embedded-credentials validation for all browsers in `verifyConnection`, and warn before saving non-loopback `http://` server URLs.
 
 ## [2.2.10] - 2026-12-31
 
