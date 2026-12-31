@@ -137,7 +137,11 @@ func validateTemplate(def *models.TemplateDefinition, maxFiles int) error {
 	for i := range def.Files {
 		file := &def.Files[i]
 		file.ID = 0
-		name := strings.ToLower(validation.SanitizeFilename(file.Filename))
+		sanitizedName := validation.SanitizeFilename(file.Filename)
+		if fileErrs := validation.ValidateFilename(sanitizedName); fileErrs.HasErrors() {
+			return templateError(fmt.Sprintf("files.%d.filename", i), fileErrs[0].Message)
+		}
+		name := strings.ToLower(sanitizedName)
 		if names[name] {
 			return templateError(fmt.Sprintf("files.%d.filename", i), "Choose a unique filename pattern")
 		}
