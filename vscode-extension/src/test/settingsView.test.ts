@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 import * as sinon from 'sinon';
 import { SettingsViewProvider } from '../settingsView';
+import { api } from '../api';
 
 suite('SettingsView Test Suite', () => {
     test('Provider renders HTML', () => {
@@ -44,6 +45,39 @@ suite('SettingsView Test Suite', () => {
             assert.strictEqual(open.firstCall.args[0].authority,'localhost:9288');
             assert.strictEqual(open.firstCall.args[0].path,'/snipo/');
         } finally {get.restore();open.restore();}
+    });
+
+    test('disconnect clears cached snippet entries', async () => {
+        let receive: (message: any) => Promise<void> = async () => {};
+        const clearCache = sinon.stub(api, 'clearCache').resolves();
+        const mockConfig = { update: sinon.stub().resolves(), inspect: () => ({ globalValue: '' }) };
+        const getConfig = sinon.stub(vscode.workspace, 'getConfiguration').returns(mockConfig as any);
+        const info = sinon.stub(vscode.window, 'showInformationMessage').resolves();
+        const execute = sinon.stub(vscode.commands, 'executeCommand').resolves();
+        const mockContext: any = {
+            secrets: { delete: sinon.stub().resolves() }
+        };
+        const provider = new SettingsViewProvider(vscode.Uri.file('/tmp'), mockContext);
+        const view: any = {
+            webview: {
+                cspSource: 'test',
+                onDidReceiveMessage: (fn: any) => { receive = fn; },
+                postMessage: sinon.stub().resolves(true)
+            },
+            onDidChangeVisibility() {}
+        };
+        try {
+            provider.resolveWebviewView(view, {} as any, {} as any);
+            await receive({ type: 'disconnect' });
+            assert.strictEqual(clearCache.calledOnce, true);
+            assert.strictEqual(mockContext.secrets.delete.calledWith('snipo.apiToken'), true);
+            assert.strictEqual(view.webview.postMessage.calledWith({ type: 'disconnected' }), true);
+        } finally {
+            clearCache.restore();
+            getConfig.restore();
+            info.restore();
+            execute.restore();
+        }
     });
 
 });

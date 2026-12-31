@@ -7,6 +7,7 @@ Changes below apply to Snipo's VS Code extension.
 - **Security:** Escape snippet titles and descriptions in editor hover previews to prevent Markdown link and image injection.
 - Compare a changed note with the server version while keeping your draft open.
 - Pick a saved file by name when updating or inserting a multi-file snippet from the sidebar tree.
+- **Security:** Scope offline cache entries by server URL and a SHA-256 digest of the API token, and clear cached entries when disconnecting or switching servers or tokens.
 
 ## [2.2.10] - 2026-12-31
 
