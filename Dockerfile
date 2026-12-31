@@ -3,7 +3,7 @@
 # ============================================================================
 # Build stage
 # ============================================================================
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25 AS builder
 
 # Build arguments for target platform (automatically set by Docker Buildx)
 ARG TARGETOS
@@ -40,11 +40,12 @@ RUN file /snipo && ls -lh /snipo
 # ============================================================================
 # Final stage - minimal runtime image
 # ============================================================================
-FROM alpine:3.24
+FROM alpine:3.25
 
-# Install ca-certificates and timezone data
-# Create non-root user (UID 1000)
-RUN apk add --no-cache ca-certificates tzdata \
+# Apply Alpine updates available since the base image was built.
+# Install ca-certificates and timezone data and create the non-root user.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 1000 snipo \
     && mkdir -p /data /tmp \
     && chown -R snipo:snipo /data /tmp

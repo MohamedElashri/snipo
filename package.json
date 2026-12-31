@@ -13,12 +13,24 @@
   ],
   "devDependencies": {
     "@vscode/vsce": "4.1.1",
-    "addons-linter": "10.16.0"
+    "addons-linter": "10.18.0"
   },
   "overrides": {
-    "@azure/msal-node": "7.2.3",
+    "@azure/msal-node": "7.2.5",
     "monaco-editor": {
-      "dompurify": "3.5.0"
-    }
+      "dompurify": "3.5.2"
+    },
+    "@vscode/vsce": {
+      "minimatch": "11.0.23"
+    },
+    "mocha": {
+      "glob": "15.0.12",
+      "minimatch": "11.0.23"
+    },
+    "cheerio": {
+      "domutils": "4.1.2",
+      "cheerio-select": "git+https://github.com/cheeriojs/cheerio-select.git#1e639953bb5c909173f3ddf22210a0a18e782361"
+    },
+    "parse5": "8.1.1"
   }
 }
