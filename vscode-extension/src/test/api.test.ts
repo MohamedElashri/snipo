@@ -36,11 +36,38 @@ suite('SnipoAPI Test Suite', () => {
     });
 
     test('verifyConfiguration - success', async () => {
-        fetchStub.resolves({ ok: true, status: 200, json: async () => ({}) });
+        fetchStub.resolves({ ok: true, status: 200, json: async () => ({ data: [] }) });
 
         const isValid = await api.verifyConfiguration(apiUrl, apiToken);
         assert.strictEqual(isValid, true);
         assert.strictEqual(fetchStub.called, true);
+    });
+
+    test('verifyConfiguration - accepts empty pagination response shape', async () => {
+        fetchStub.resolves({
+            ok: true,
+            status: 200,
+            json: async () => ({ data: null, pagination: { page: 1, limit: 1, total: 0 } })
+        });
+
+        assert.strictEqual(await api.verifyConfiguration(apiUrl, apiToken), true);
+    });
+
+    test('verifyConfiguration - rejects unexpected 200 JSON shapes', async () => {
+        for (const body of [{}, { data: null }, { data: null, pagination: { page: 1, limit: 1, total: 5 } }, { ok: true }, null]) {
+            fetchStub.resolves({ ok: true, status: 200, json: async () => body });
+            assert.strictEqual(await api.verifyConfiguration(apiUrl, apiToken), false);
+        }
+    });
+
+    test('verifyConfiguration - rejects invalid URLs and non-string inputs', async () => {
+        assert.strictEqual(await api.verifyConfiguration(123 as any, apiToken), false);
+        assert.strictEqual(await api.verifyConfiguration(apiUrl, 123 as any), false);
+        assert.strictEqual(await api.verifyConfiguration('file:///etc/passwd', apiToken), false);
+        assert.strictEqual(await api.verifyConfiguration('ftp://snipo.test', apiToken), false);
+        assert.strictEqual(await api.verifyConfiguration('https://user:pass@snipo.test', apiToken), false);
+        assert.strictEqual(await api.verifyConfiguration(apiUrl, '   '), false);
+        assert.strictEqual(fetchStub.called, false);
     });
 
     test('verifyConfiguration - failure', async () => {

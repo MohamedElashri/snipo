@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { api, configuredServerURL } from './api';
+import { api, configuredServerURL, isLoopbackHostname, validateServerURL } from './api';
 
 export class SettingsViewProvider implements vscode.WebviewViewProvider {
     public static readonly viewType = 'snipo-settings';
@@ -50,12 +50,42 @@ export class SettingsViewProvider implements vscode.WebviewViewProvider {
         webviewView.webview.onDidReceiveMessage(async data => {
             switch (data.type) {
                 case 'saveSettings': {
-                    const { apiUrl, apiToken } = data.value;
-                    if (!apiUrl || !apiToken) {
+                    const rawUrl = data?.value?.apiUrl;
+                    const rawToken = data?.value?.apiToken;
+                    if (typeof rawUrl !== 'string' || typeof rawToken !== 'string') {
+                        vscode.window.showErrorMessage('Server URL and API Token must be strings.');
+                        webviewView.webview.postMessage({ type: 'error' });
+                        return;
+                    }
+                    const apiUrlInput = rawUrl.trim();
+                    const apiToken = rawToken.trim();
+                    if (!apiUrlInput || !apiToken) {
                         vscode.window.showErrorMessage('Server URL and API Token are required.');
                         return;
                     }
 
+                    let parsed: { url: URL; normalized: string };
+                    try {
+                        parsed = validateServerURL(apiUrlInput);
+                    } catch (error: any) {
+                        vscode.window.showErrorMessage(error.message || 'Invalid server URL.');
+                        webviewView.webview.postMessage({ type: 'error' });
+                        return;
+                    }
+
+                    if (parsed.url.protocol === 'http:' && !isLoopbackHostname(parsed.url.hostname)) {
+                        const choice = await vscode.window.showWarningMessage(
+                            'This server URL uses unencrypted HTTP. Your API token and snippets will be sent in plaintext over the network. Continue?',
+                            { modal: true },
+                            'Connect Anyway'
+                        );
+                        if (choice !== 'Connect Anyway') {
+                            webviewView.webview.postMessage({ type: 'error' });
+                            return;
+                        }
+                    }
+
+                    const apiUrl = parsed.normalized;
                     webviewView.webview.postMessage({ type: 'saving' });
 
                     const isValid = await vscode.window.withProgress({
