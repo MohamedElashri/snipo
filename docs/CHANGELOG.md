@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Snippy:** Create `~/.config/snipo` with mode `0700`, write `config.json` atomically with mode `0600`, and tighten loose permissions on existing config directories and files.
 - **Chrome and Firefox:** Stop reading the API key in the content script; query the background script for a boolean configuration status instead.
 - **Chrome and Firefox:** Enforce HTTP/HTTPS scheme and no-embedded-credentials validation for all browsers in `verifyConnection`, and warn before saving non-loopback `http://` server URLs.
+- **Public snippets:** Reject expired and archived snippets on public snippet
+  and public file endpoints.
 
 ## [2.2.10] - 2026-12-31
 
