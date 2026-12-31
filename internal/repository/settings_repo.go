@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 
 	"github.com/MohamedElashri/snipo/pkg/models"
@@ -10,11 +9,11 @@ import (
 
 // SettingsRepository handles settings database operations
 type SettingsRepository struct {
-	db *sql.DB
+	db DBTX
 }
 
 // NewSettingsRepository creates a new settings repository
-func NewSettingsRepository(db *sql.DB) *SettingsRepository {
+func NewSettingsRepository(db DBTX) *SettingsRepository {
 	return &SettingsRepository{db: db}
 }
 
