@@ -57,6 +57,12 @@ its fields. Review the generated files, open them as untitled tabs, insert a
 file into the active editor, or save the whole draft to Snipo. Manage templates
 in the Snipo web library.
 
+## Save code
+
+Use **Save Symbol to Snipo** above a declaration to capture its full definition
+when the language provider supplies a range. Use **Save File to Snipo** for the
+whole file or **Snipo: Save Selected Code** for your editor selection.
+
 ## Support
 
 Tips are optional and help maintain the project.

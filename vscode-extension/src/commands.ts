@@ -164,11 +164,18 @@ export async function searchAndInsertSnippet() {
     if (snippet && editor) await insertSavedSnippet(snippet, editor, server);
 }
 
-export async function saveSelectedSnippet(document?: vscode.TextDocument) {
+export async function saveSelectedSnippet(document?: vscode.TextDocument, symbol?: { range: vscode.Range; version: number }) {
     if (!(await api.isConfigured())) {
         vscode.window.showErrorMessage('Snipo is not configured. Please set apiUrl and apiToken in settings.');
         return;
     }
+    const symbolIsCurrent = () => document && !document.isClosed && document.version === symbol?.version;
+    if (symbol && (!document || !symbolIsCurrent() || !(symbol.range instanceof vscode.Range) ||
+        symbol.range.isEmpty || !symbol.range.isEqual(document.validateRange(symbol.range)))) {
+        vscode.window.showWarningMessage('Choose Save Symbol to Snipo again from the current file.');
+        return;
+    }
+
     const editor = vscode.window.activeTextEditor;
     const sourceDocument = document || editor?.document;
     if (!sourceDocument) {
@@ -176,9 +183,13 @@ export async function saveSelectedSnippet(document?: vscode.TextDocument) {
         return;
     }
 
-    // The file CodeLens supplies a document; palette actions use the selection.
-    let text = document ? document.getText() : sourceDocument.getText(editor!.selection);
+    // CodeLens supplies its source document, while the palette uses the selection.
+    let text = document ? document.getText(symbol?.range) : sourceDocument.getText(editor!.selection);
 
+    if (symbol && !text.trim()) {
+        vscode.window.showWarningMessage('The symbol is empty.');
+        return;
+    }
     if (!text) {
         // Fallback to entire document if no text is selected
         text = sourceDocument.getText();
@@ -216,6 +227,10 @@ export async function saveSelectedSnippet(document?: vscode.TextDocument) {
     });
 
     if (!languageSelection) return;
+    if (symbol && !symbolIsCurrent()) {
+        vscode.window.showWarningMessage('The file changed while saving. Choose Save Symbol to Snipo again.');
+        return;
+    }
     const language = languageSelection.label;
 
     await api.createSnippet({

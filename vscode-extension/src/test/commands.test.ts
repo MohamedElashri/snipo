@@ -82,6 +82,78 @@ suite('Commands Test Suite', () => {
         cancellation.dispose();
     });
 
+    test('declaration CodeLens saves the complete symbol from its own document', async () => {
+        const content = 'function chosen() {\n    return 1;\n}\nconst unrelated = 2;';
+        const document = await vscode.workspace.openTextDocument({ content, language: 'javascript' });
+        const range = new vscode.Range(0, 0, 2, 1);
+        const selection = new vscode.Range(0, 9, 0, 15);
+        const symbol = new vscode.DocumentSymbol('chosen', '', vscode.SymbolKind.Function, range, selection);
+        const partial = new vscode.DocumentSymbol('partial', '', vscode.SymbolKind.Function, selection, selection);
+        const flat = new vscode.SymbolInformation('other', vscode.SymbolKind.Function, '', new vscode.Location(document.uri, range));
+        const getSymbols = sinon.stub(vscode.commands, 'executeCommand').callThrough();
+        getSymbols.withArgs('vscode.executeDocumentSymbolProvider', document.uri).resolves([symbol, partial, flat]);
+        const token = new vscode.CancellationTokenSource();
+        try {
+            const lenses = await new SnipoCodeLensProvider().provideCodeLenses(document, token.token);
+            assert.strictEqual(lenses.length, 2);
+            assert.ok(lenses[1].range.isEqual(selection));
+            const command = lenses[1].command!;
+            const create = sinon.stub(api, 'createSnippet').resolves(null);
+            showInputBoxStub.onFirstCall().resolves('Chosen function');
+            showInputBoxStub.onSecondCall().resolves('');
+            showQuickPickStub.callsFake(async items => items[0]);
+            await saveSelectedSnippet(command.arguments![0], command.arguments![1]);
+            assert.strictEqual(create.firstCall.args[0].content, 'function chosen() {\n    return 1;\n}');
+        } finally {
+            token.dispose();
+        }
+    });
+
+    test('a provider without usable symbols still exposes Save File', async () => {
+        const document = await vscode.workspace.openTextDocument({ content: 'No declaration here', language: 'plaintext' });
+        const symbols = sinon.stub(vscode.commands, 'executeCommand').withArgs('vscode.executeDocumentSymbolProvider').resolves(undefined);
+        const token = new vscode.CancellationTokenSource();
+        try {
+            const lenses = await new SnipoCodeLensProvider().provideCodeLenses(document, token.token);
+            assert.deepStrictEqual(lenses.map(lens => lens.command?.title), ['Save File to Snipo']);
+            assert.ok(symbols.calledOnceWithExactly('vscode.executeDocumentSymbolProvider', document.uri));
+        } finally {
+            token.dispose();
+        }
+    });
+
+    test('empty or stale symbol captures never fall back to the full file', async () => {
+        const range = new vscode.Range(0, 0, 0, 1);
+        const text = sinon.stub().withArgs(range).returns(' ');
+        const document = {
+            version: 1, languageId: 'javascript', validateRange: (value: vscode.Range) => value, getText: text,
+        } as unknown as vscode.TextDocument;
+        const create = sinon.stub(api, 'createSnippet');
+        const warning = sinon.stub(vscode.window, 'showWarningMessage').resolves();
+        await saveSelectedSnippet(document, { range, version: 0 });
+        await saveSelectedSnippet(document, { range, version: 1 });
+        assert.ok(text.calledOnceWithExactly(range));
+        assert.ok(showInputBoxStub.notCalled);
+        assert.ok(create.notCalled);
+        assert.strictEqual(warning.callCount, 2);
+    });
+
+    test('a symbol edit during the save prompts cancels the write', async () => {
+        const range = new vscode.Range(0, 0, 0, 1);
+        const document = { version: 1, languageId: 'javascript', validateRange: () => range, getText: () => 'code' };
+        const create = sinon.stub(api, 'createSnippet');
+        const warning = sinon.stub(vscode.window, 'showWarningMessage').resolves();
+        showInputBoxStub.onFirstCall().resolves('Title');
+        showInputBoxStub.onSecondCall().resolves('');
+        showQuickPickStub.callsFake(async () => {
+            document.version++;
+            return { label: 'javascript' };
+        });
+        await saveSelectedSnippet(document as unknown as vscode.TextDocument, { range, version: 1 });
+        assert.ok(create.notCalled);
+        assert.ok(warning.calledOnce);
+    });
+
     for (const step of ['description', 'language']) {
         test(`saveSelectedSnippet - cancelling ${step} does not save`, async () => {
             const create = sinon.stub(api, 'createSnippet');
