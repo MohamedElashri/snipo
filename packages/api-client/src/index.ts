@@ -134,19 +134,24 @@ export class SnipoClient {
       headers['Authorization'] = `Bearer ${this.token}`;
     }
 
-    let url = endpoint.startsWith('http') ? endpoint : `${this.baseURL}${endpoint}`;
     const base = new URL(this.baseURL);
-    const destination = new URL(url);
-    if (!['http:', 'https:'].includes(base.protocol) || destination.origin !== base.origin) {
+    if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password) {
+      throw new Error('API requests must use an HTTP or HTTPS Snipo URL without credentials');
+    }
+    const destination = new URL(endpoint.startsWith('http') ? endpoint : `${this.baseURL}${endpoint}`);
+    if (destination.origin !== base.origin || destination.username || destination.password) {
       throw new Error('API requests must stay on the configured Snipo origin');
     }
-    if (options.params) {
-      const urlObj = new URL(url);
-      for (const [k, v] of Object.entries(options.params)) {
-        if (v !== undefined) urlObj.searchParams.append(k, String(v));
-      }
-      url = urlObj.toString();
+    const basePath = base.pathname.replace(/\/+$/, '');
+    if (basePath && destination.pathname !== basePath && !destination.pathname.startsWith(`${basePath}/`)) {
+      throw new Error('API requests must stay within the configured Snipo base path');
     }
+    if (options.params) {
+      for (const [k, v] of Object.entries(options.params)) {
+        if (v !== undefined) destination.searchParams.append(k, String(v));
+      }
+    }
+    const url = destination.toString();
 
     // Bound every request, including response-body reads, and preserve caller cancellation.
     const { params: _params, timeout = 30000, signal, ...init } = options;

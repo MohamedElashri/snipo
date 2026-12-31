@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as http from 'http';
 import * as vscode from 'vscode';
 import * as sinon from 'sinon';
-import { api, SnipoAPI } from '../api';
+import { api, NoteConflictError, Snippet, SnipoAPI } from '../api';
 
 suite('HTTP API integration', () => {
     let server: http.Server;
@@ -87,6 +87,44 @@ suite('Notes in the editor', () => {
             const openTabs = tabs().map(tab => ({ label: tab.label, viewType: (tab.input as vscode.TabInputWebview)?.viewType }));
             assert.ok(hasMarkdownPreview(), `Expected the Markdown preview tab, found ${JSON.stringify(openTabs)}`);
             assert.strictEqual(editor.document.getText(), '# Draft preview');
+        } finally {
+            stubs.restore();
+        }
+    });
+
+    test('opens the current server note in a native diff against the unsaved draft', async () => {
+        const extension = vscode.extensions.getExtension('muhammadelashri.snipo');
+        assert.ok(extension);
+        await extension.activate();
+        const stubs = sinon.createSandbox();
+        const note: Snippet = {
+            id: 'editor-conflict', kind: 'note', revision: 1, title: 'Runbook', description: '',
+            content: 'Original note', language: 'plaintext', is_favorite: false, is_public: false,
+        };
+        try {
+            stubs.stub(api, 'isConfigured').resolves(true);
+            const get = stubs.stub(api, 'getSnippet');
+            get.onFirstCall().resolves(note);
+            get.onSecondCall().resolves({ ...note, revision: 2, content: 'Newer server note' });
+            const update = stubs.stub(api, 'updateSnippet').rejects(new NoteConflictError());
+            stubs.stub(vscode.window, 'showWarningMessage').callsFake(async (_message, action) => action as any);
+            stubs.stub(vscode.window, 'showInformationMessage').resolves();
+
+            await vscode.commands.executeCommand('snipo.openInVSCode', note);
+            const editor = vscode.window.activeTextEditor;
+            assert.ok(editor);
+            const position = new vscode.Position(0, 0);
+            assert.ok(await editor.edit(edit => edit.insert(position, 'Draft ')));
+            await vscode.commands.executeCommand('snipo.saveOpenNote');
+
+            const inputs = vscode.window.tabGroups.all.flatMap(group => group.tabs.map(tab => tab.input));
+            const comparison = inputs.find(input => input instanceof vscode.TabInputTextDiff &&
+                input.modified.toString() === editor.document.uri.toString()) as vscode.TabInputTextDiff | undefined;
+            assert.ok(comparison);
+            const remote = await vscode.workspace.openTextDocument(comparison.original);
+            assert.strictEqual(remote.getText(), 'Newer server note');
+            assert.strictEqual(editor.document.getText(), 'Draft Original note');
+            assert.ok(update.calledOnce);
         } finally {
             stubs.restore();
         }

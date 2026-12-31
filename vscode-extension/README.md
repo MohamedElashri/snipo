@@ -41,7 +41,8 @@ Once installed, Snipo needs to connect to your backend:
 
 Type a title, description, filename, or text from a saved file into the snippet
 picker. Choose **Load More Matches** to see the next page. For a multi-file
-snippet, choose a file by name when opening it or inserting its contents.
+snippet, choose a file by name when opening, inserting, or updating it. A file
+update leaves the other files in place.
 
 ## Notes
 
@@ -49,6 +50,11 @@ Open the **Notes** view to browse saved notes or start one with **Snipo: New Not
 Choose Markdown or plain text and write in the editor. **Snipo: Preview Markdown Note**
 opens a side-by-side preview. Use **Snipo: Save Note** to save a new note or send
 changes to an existing note back to your server.
+
+If the note changed on the server while you were editing, choose **Compare with
+Server** to review the latest version alongside your draft. Merge your changes
+in the draft, select **Use Reviewed Revision**, then run **Snipo: Save Note**
+when ready. The saved note uses the newer server settings.
 
 ## Templates
 
