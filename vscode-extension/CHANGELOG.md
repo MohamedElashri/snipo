@@ -2,6 +2,10 @@
 
 Changes below apply to Snipo's VS Code extension.
 
+## [Unreleased]
+
+- **Security:** Escape snippet titles and descriptions in editor hover previews to prevent Markdown link and image injection.
+
 ## [2.2.10] - 2026-12-31
 
 - Find matches in saved filenames and secondary files, load more results, and pick a saved file to open or insert.
