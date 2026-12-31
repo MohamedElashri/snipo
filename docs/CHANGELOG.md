@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of order, and preserve the primary content and language when editing a secondary file.
 - Correct the Nginx subpath example and the hardened image tag and user in the
   deployment guide.
+- **Chrome and Firefox:** Reject connection checks that return HTML or another
+  response without a Snipo snippet list.
 
 ## [2.2.9] - 2026-12-25
 
