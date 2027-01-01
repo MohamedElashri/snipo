@@ -2,7 +2,7 @@
   "name": "snipo",
   "displayName": "Snipo",
   "description": "Snipo snippets manager for VS Code",
-  "version": "2.2.10",
+  "version": "2.2.11",
   "publisher": "muhammadelashri",
   "icon": "resources/icon.png",
   "repository": {
