@@ -65,11 +65,12 @@ func TestTerminalDisplayEscapesBiDiControls(t *testing.T) {
 	m.detailSnippet = &snippet
 	for _, mode := range []ViewMode{ViewDetail, ViewCreate, ViewEdit} {
 		m.mode = mode
-		if mode == ViewCreate {
+		switch mode {
+		case ViewCreate:
 			m.initCreateForm()
 			m.inputs[0].SetValue(payload)
 			m.textarea.SetValue(payload)
-		} else if mode == ViewEdit {
+		case ViewEdit:
 			m.initEditForm(&snippet)
 		}
 		rendered := m.View()
