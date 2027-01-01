@@ -12,11 +12,11 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@snipo/api-client": "^1.0.0",
-    "esbuild": "^0.28.2"
+    "@snipo/api-client": "^1.0.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "esbuild": "^0.28.2",
     "playwright": "^1.66.1"
   }
 }
