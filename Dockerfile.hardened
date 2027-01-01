@@ -3,7 +3,7 @@
 # ============================================================================
 # Build stage
 # ============================================================================
-FROM --platform=$BUILDPLATFORM dhi.io/golang:1.27.5-alpine3.24-dev AS builder
+FROM --platform=$BUILDPLATFORM dhi.io/golang:1.27.5-alpine3.24-dev@sha256:741100674f5a06bb0fc7fa71e67d5b39e88862b41649ecd23140a50f3258f32b AS builder
 
 # Build arguments for target platform (automatically set by Docker Buildx)
 ARG TARGETOS
@@ -43,12 +43,13 @@ RUN file /snipo && ls -lh /snipo
 # We create a .keep file to ensure COPY copies something and creates the directory
 RUN mkdir -p /data /tmp && \
     touch /data/.keep /tmp/.keep && \
-    chmod 777 /data /tmp
+    chmod 750 /data && \
+    chmod 1777 /tmp
 
 # ============================================================================
 # Production stage - hardened runtime image
 # ============================================================================
-FROM dhi.io/golang:1.27.5-alpine3.24
+FROM dhi.io/golang:1.27.5-alpine3.24@sha256:362736f09eb3086cf26a82f3720e6e98f3daa2d5370804bd6f19f63e25af47c8
 
 # DHI runtime images:
 # - Run as nonroot by default

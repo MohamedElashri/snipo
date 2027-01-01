@@ -1,6 +1,6 @@
 services:
   snipo:
-    image: ghcr.io/mohamedelashri/snipo:latest
+    image: ghcr.io/mohamedelashri/snipo:2.2.10
     container_name: snipo
     restart: unless-stopped
     # Security: Container runs as non-root user (UID 1000) with:
@@ -27,7 +27,7 @@ services:
     user: "1000:1000"
     environment:
       # Authentication: Use either hashed password (recommended) or plain password
-      # Generate hash with: docker run --rm ghcr.io/mohamedelashri/snipo:latest hash-password your-password
+      # Generate hash with: docker run --rm ghcr.io/mohamedelashri/snipo:2.2.10 hash-password your-password
       # When using Docker Compose, escape each `$` as `$$`
       # because Compose treats `$` as variable interpolation syntax.
       # Example:
