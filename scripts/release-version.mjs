@@ -35,6 +35,11 @@ export function synchronize(root, version, check = false) {
     lock.packages[workspace].version = version;
   }
   changes.set(lockName, JSON.stringify(lock, null, 2) + '\n');
+  const composeName = 'docker-compose.yml';
+  const composeOriginal = fs.readFileSync(path.join(root, composeName), 'utf8');
+  const composePattern = /(ghcr\.io\/mohamedelashri\/snipo:)(\d+\.\d+\.\d+)/g;
+  if (!composePattern.test(composeOriginal)) throw new Error(`Missing image version in ${composeName}`);
+  changes.set(composeName, composeOriginal.replace(/(ghcr\.io\/mohamedelashri\/snipo:)(\d+\.\d+\.\d+)/g, (_, before) => before + version));
   const mismatches = [...changes].filter(([name, content]) =>
     fs.readFileSync(path.join(root, name), 'utf8') !== content);
   if (check && mismatches.length) {
