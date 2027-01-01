@@ -223,10 +223,26 @@ func (s *SnippetService) createFromTemplate(ctx context.Context, input *models.S
 		return nil, err
 	}
 	if s.tagRepo != nil {
-		snippet.Tags, _ = s.tagRepo.GetSnippetTags(ctx, snippet.ID)
+		tags, err := s.tagRepo.GetSnippetTags(ctx, snippet.ID)
+		if err != nil {
+			if s.strictRestore {
+				return nil, err
+			}
+			s.logger.Warn("failed to load snippet tags", "id", snippet.ID, "error", err)
+		} else {
+			snippet.Tags = tags
+		}
 	}
 	if s.folderRepo != nil {
-		snippet.Folders, _ = s.folderRepo.GetSnippetFolders(ctx, snippet.ID)
+		folders, err := s.folderRepo.GetSnippetFolders(ctx, snippet.ID)
+		if err != nil {
+			if s.strictRestore {
+				return nil, err
+			}
+			s.logger.Warn("failed to load snippet folders", "id", snippet.ID, "error", err)
+		} else {
+			snippet.Folders = folders
+		}
 	}
 	if err := s.saveHistory(ctx, snippet, "create"); err != nil {
 		if s.strictRestore {
