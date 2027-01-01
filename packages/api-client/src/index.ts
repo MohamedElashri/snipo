@@ -108,12 +108,21 @@ export interface NoteTargets {
   has_more: boolean;
 }
 
+function normalizeBaseURL(url: string): string {
+  const trimmed = url.trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed.charCodeAt(end - 1) === 47) {
+    end--;
+  }
+  return trimmed.slice(0, end);
+}
+
 export class SnipoClient {
   private baseURL: string;
   private token?: string;
 
   constructor(options: SnipoApiOptions) {
-    this.baseURL = options.baseURL.trim().replace(/\/+$/, '');
+    this.baseURL = normalizeBaseURL(options.baseURL);
     this.token = options.token;
   }
 
@@ -122,7 +131,7 @@ export class SnipoClient {
   }
 
   updateBaseURL(url: string) {
-    this.baseURL = url.trim().replace(/\/+$/, '');
+    this.baseURL = normalizeBaseURL(url);
   }
 
   private async request<T>(endpoint: string, options: RequestInit & { params?: Record<string, any>; timeout?: number } = {}): Promise<T> {
