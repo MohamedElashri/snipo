@@ -1,7 +1,7 @@
 # CodeQL configuration file
 # Exclude paths from analysis
 
-paths:
+paths-ignore:
   - '**/vendor/**'
   - 'go.mod'
   - 'go.sum'
