@@ -31,6 +31,8 @@ func terminalOutput(text string, allowStyles bool) string {
 		i += size
 		if (r < 32 && r != '\n' && r != '\t') || (r >= 0x7f && r <= 0x9f) {
 			fmt.Fprintf(&out, "\\x%02x", r)
+		} else if (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
+			fmt.Fprintf(&out, "\\u%04x", r)
 		} else {
 			out.WriteRune(r)
 		}

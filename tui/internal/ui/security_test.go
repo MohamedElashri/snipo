@@ -55,3 +55,33 @@ func TestTerminalDisplayPreservesCodeDataAndLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalDisplayEscapesBiDiControls(t *testing.T) {
+	payload := "safe\u202e\u2066spoof\u2069\u202cend"
+	snippet := api.Snippet{Title: payload, Description: payload, Content: payload, Language: "plaintext"}
+	m := NewModel(&config.Config{})
+	m.width = 100
+	m.height = 40
+	m.detailSnippet = &snippet
+	for _, mode := range []ViewMode{ViewDetail, ViewCreate, ViewEdit} {
+		m.mode = mode
+		switch mode {
+		case ViewCreate:
+			m.initCreateForm()
+			m.inputs[0].SetValue(payload)
+			m.textarea.SetValue(payload)
+		case ViewEdit:
+			m.initEditForm(&snippet)
+		}
+		rendered := m.View()
+		for _, r := range []rune{'\u202e', '\u2066', '\u2069', '\u202c'} {
+			if strings.ContainsRune(rendered, r) {
+				t.Errorf("mode %v leaked BiDi control %U", mode, r)
+			}
+		}
+	}
+	got := terminalText(payload)
+	if got != `safe\u202e\u2066spoof\u2069\u202cend` {
+		t.Errorf("unexpected escaped output: %q", got)
+	}
+}
