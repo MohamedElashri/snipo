@@ -113,3 +113,16 @@ test('enforces subpath boundaries for absolute and traversal endpoints', async (
  await assert.rejects(client.client.get('/../other/api/v1/snippets'), /base path/);
  assert.equal(seen.length, 2);
 });
+
+test('normalizes repeated trailing slashes in baseURL without regex backtracking', async () => {
+ const seen = [];
+ global.fetch = async (url) => { seen.push(url); return Response.json({ data: [] }); };
+ const client = new SnipoClient({ baseURL: 'https://snipo.test/base' + '/'.repeat(10000), token: 'test-only-token' });
+ await client.client.get('/api/v1/snippets');
+ client.updateBaseURL('https://snipo.test/other' + '/'.repeat(10000));
+ await client.client.get('/api/v1/snippets');
+ assert.deepEqual(seen, [
+   'https://snipo.test/base/api/v1/snippets',
+   'https://snipo.test/other/api/v1/snippets',
+ ]);
+});
