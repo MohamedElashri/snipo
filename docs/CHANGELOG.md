@@ -5,12 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.11] - 2027-01-01
 
 ### Changed
 
 - **VS Code:** Choose a file by name when inserting from the sidebar tree or
   updating a saved multi-file snippet.
+- **Release checks and CI:** Switch CodeQL to `paths-ignore` so first-party
+  JavaScript/TypeScript code is analyzed instead of vendored files, pin external
+  actions in release workflows to commit SHAs, checkout `github.sha` in
+  `unified-release.yml`, and include `docker-compose.yml` in
+  `scripts/bump-version.sh`.
+- **Docker:** Digest-pin base images in `Dockerfile` and `Dockerfile.hardened`,
+  tighten `/data` and `/tmp` permissions in `Dockerfile.hardened` (replacing
+  `chmod 777`), and pin `docker-compose.yml` to a versioned release tag.
+- **Dependencies:** Update `glob` and `minimatch` overrides to resolve npm audit
+  findings, and move `esbuild` to `devDependencies` in the browser extension.
 
 ### Fixed
 
@@ -37,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replace the single global password verification lock with a bounded semaphore and per-IP in-flight tracking so one client cannot block other logins.
 - Harden the Markdown preview sanitizer to reject protocol-relative and backslash-containing URLs, restrict code block classes to `language-*` tokens, and pass explicit `{ breaks: true, gfm: true }` options when rendering snippet Markdown previews.
 - Tighten web CSP headers by removing `'unsafe-inline'` and `blob:` from `script-src`, adding `object-src 'none'`, moving page config and theme initialization to an external bootstrap script, and dropping the deprecated `X-XSS-Protection` header.
+- **Templates:** Propagate tag and folder load errors from `createFromTemplate`
+  when `strictRestore` is enabled.
 
 ### Security
 
@@ -61,6 +73,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and restrict table `align` and code `class` values.
 - **Web frontend:** Remove the unused vendored `htmx.min.js` dependency and
   script tag from web pages.
+- **Web frontend:** Remove the tracked `prism.min.js.orig` backup file and the
+  obsolete Prism worker patch, restoring upstream `prism.min.js`.
+- **API client:** Validate base URLs and endpoint paths to reject embedded
+  credentials, enforce subpath boundaries, prevent credential forwarding across
+  origins or redirects, and strip trailing slashes in linear time.
+- **VS Code:** Escape snippet titles and descriptions in hover previews, scope
+  offline cache entries by server URL and API token digest, validate server URLs
+  and tokens before connecting, and warn before sending tokens over non-loopback
+  HTTP.
+- **S3 storage:** Validate S3 endpoints, block cloud metadata hostnames and IPs
+  (including IPv4-mapped IPv6 and DNS lookups), enforce HTTP and transport
+  timeouts, and limit redirects to 3 without HTTPS-to-HTTP downgrades.
+- **Snippy:** Escape Unicode BiDi embedding, override, and isolate controls
+  (`U+202A`..`U+202E`, `U+2066`..`U+2069`) in terminal output.
+
+[All changes since 2.2.10](https://github.com/MohamedElashri/snipo/compare/v2.2.10...v2.2.11)
 
 ## [2.2.10] - 2026-12-31
 
