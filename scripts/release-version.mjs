@@ -35,6 +35,28 @@ export function synchronize(root, version, check = false) {
     lock.packages[workspace].version = version;
   }
   changes.set(lockName, JSON.stringify(lock, null, 2) + '\n');
+  const composeName = 'docker-compose.yml';
+  const composeOriginal = fs.readFileSync(path.join(root, composeName), 'utf8');
+  const markers = [
+    'image: ghcr.io/mohamedelashri/snipo:',
+    'docker run --rm ghcr.io/mohamedelashri/snipo:',
+  ];
+  let composeMatches = 0;
+  const composeUpdated = composeOriginal.split('\n').map(line => {
+    for (const marker of markers) {
+      const idx = line.indexOf(marker);
+      if (idx === -1) continue;
+      const start = idx + marker.length;
+      const rest = line.slice(start);
+      const verMatch = rest.match(/^\d+\.\d+\.\d+(?=$|\s)/);
+      if (!verMatch) continue;
+      composeMatches++;
+      return line.slice(0, start) + version + rest.slice(verMatch[0].length);
+    }
+    return line;
+  }).join('\n');
+  if (!composeMatches) throw new Error(`Missing image version in ${composeName}`);
+  changes.set(composeName, composeUpdated);
   const mismatches = [...changes].filter(([name, content]) =>
     fs.readFileSync(path.join(root, name), 'utf8') !== content);
   if (check && mismatches.length) {
